@@ -11,6 +11,7 @@ type slotKey struct {
 type DB struct {
 	Accounts State
 	Refund   int64 // gas à rembourser à la fin de la transaction
+	Logs     []Log
 
 	warm     map[slotKey]bool        // cases déjà accédées
 	original map[slotKey]crypto.Hash // valeurs en début de transaction

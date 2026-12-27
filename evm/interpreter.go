@@ -24,6 +24,12 @@ type Frame struct {
 	State   *state.DB
 	Address state.Address // le contrat en cours d'exécution
 
+	Caller   state.Address // qui appelle ce contrat
+	Origin   state.Address // qui a signé la transaction
+	Value    uint256.Int   // wei envoyés
+	Input    []byte        // les "calldata"
+	GasPrice uint256.Int
+
 	Memory []byte
 	Output []byte // ce que RETURN a renvoyé
 
@@ -74,6 +80,32 @@ func (f *Frame) step(op byte) error {
 		return f.binary(b)
 	}
 	switch {
+	case op == EXP:
+		return f.exp()
+	case op == KECCAK256:
+		return f.keccak()
+	case op == ADDRESS:
+		return f.pushWord(f.Address[:])
+	case op == ORIGIN:
+		return f.pushWord(f.Origin[:])
+	case op == CALLER:
+		return f.pushWord(f.Caller[:])
+	case op == CALLVALUE:
+		return f.pushWord(f.Value.Bytes())
+	case op == GASPRICE:
+		return f.pushWord(f.GasPrice.Bytes())
+	case op == CALLDATALOAD:
+		return f.calldataload()
+	case op == CALLDATASIZE:
+		return f.pushValue(func() uint64 { return uint64(len(f.Input)) })
+	case op == CALLDATACOPY:
+		return f.copyToMemory(f.Input)
+	case op == CODESIZE:
+		return f.pushValue(func() uint64 { return uint64(len(f.Code)) })
+	case op == CODECOPY:
+		return f.copyToMemory(f.Code)
+	case op >= LOG0 && op <= LOG4:
+		return f.log(int(op - LOG0))
 	case op == SLOAD:
 		return f.sload()
 	case op == SSTORE:

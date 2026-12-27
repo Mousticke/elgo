@@ -25,6 +25,7 @@ type Env struct {
 type Result struct {
 	Success bool
 	GasUsed uint64
+	Logs    []state.Log
 }
 
 var (
@@ -104,7 +105,13 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	db.AddBalance(sender, new(big.Int).Neg(t.Value))
 	db.AddBalance(to, t.Value)
 
-	frame := evm.Frame{Gas: t.Gas - intrinsic, State: db, Address: to}
+	frame := evm.Frame{
+		Gas: t.Gas - intrinsic, State: db, Address: to,
+		Caller: sender, Origin: sender, Input: t.Data,
+	}
+	// Les deux valeurs tiennent sur 256 bits : tx.Decode l'a vérifié.
+	frame.Value.SetFromBig(t.Value)
+	frame.GasPrice.SetFromBig(price)
 	if a := s[to]; a != nil {
 		frame.Code = a.Code
 	}
@@ -135,7 +142,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	db.DeleteIfEmpty(to)
 	db.DeleteIfEmpty(env.Coinbase)
 
-	return &Result{Success: runErr == nil, GasUsed: used}, nil
+	return &Result{Success: runErr == nil, GasUsed: used, Logs: db.Logs}, nil
 }
 
 // isPrecompile reconnaît les adresses 0x01 à 0x11 et 0x100.
