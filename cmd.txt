@@ -1,2 +1,14 @@
+curl -L -o ../fixtures.tar.gz 'https://github.com/ethereum/execution-specs/releases/download/tests%40v21.0.3/fixtures.tar.gz'
+
+mkdir -p ../eest && tar -xzf ../fixtures.tar.gz -C ../eest fixtures/blockchain_tests/for_osaka           
+mkdir -p ../eebt && tar -xzf ../fixtures.tar.gz -C ../eebt fixtures/blockchain_tests/for_osaka  
+mkdir -p ../eebte && tar -xzf ../fixtures.tar.gz -C ../eebte fixtures/blockchain_tests_engine/for_osaka
+
 go run ./cmd/statetest ../eest/fixtures/state_tests/for_osaka
 go run ./cmd/blocktest ../eebt/fixtures/blockchain_tests/for_osaka
+go run ./cmd/enginetest ../eebte/fixtures/blockchain_tests_engine/for_osaka
+
+openssl rand -hex 32 > jwt.hex
+Or Powershell
+[System.BitConverter]::ToString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace("-","").ToLower() | Set-Content jwt.hex -NoNewline
+go run ./cmd/elgo -jwt jwt.hex hoodi.json

@@ -1,6 +1,7 @@
 package genesis
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -67,10 +68,13 @@ func Header(data []byte, stateRoot crypto.Hash) (*block.Header, error) {
 		BaseFee:          big.NewInt(1_000_000_000), // valeur initiale de London
 	}
 
-	// Ce code ne gère que les réseaux qui démarrent en Cancun.
-	if f.Config.CancunTime == nil || *f.Config.CancunTime > h.Timestamp ||
-		(f.Config.PragueTime != nil && *f.Config.PragueTime <= h.Timestamp) {
-		return nil, errors.New("seul un genesis Cancun est géré")
+	// Ce code gère les réseaux qui démarrent en Cancun ou après.
+	if f.Config.CancunTime == nil || *f.Config.CancunTime > h.Timestamp {
+		return nil, errors.New("genesis antérieur à Cancun non géré")
+	}
+	if f.Config.PragueTime != nil && *f.Config.PragueTime <= h.Timestamp {
+		empty := crypto.Hash(sha256.Sum256(nil)) // aucune demande
+		h.RequestsHash = &empty
 	}
 
 	coinbase, err := parseHex(f.Coinbase)
