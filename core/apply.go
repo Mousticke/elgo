@@ -1,0 +1,150 @@
+// Package core contient la transition d'état.
+package core
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+
+	"elgo/crypto"
+	"elgo/evm"
+	"elgo/state"
+	"elgo/tx"
+)
+
+// Env décrit le bloc dans lequel la transaction s'exécute.
+type Env struct {
+	ChainID      *big.Int
+	BaseFee      *big.Int
+	Coinbase     state.Address
+	GasAvailable uint64 // gas restant dans le bloc
+}
+
+// Result est ce qui s'est passé pour une transaction VALIDE.
+type Result struct {
+	Success bool
+	GasUsed uint64
+}
+
+var (
+	ErrInvalidTx   = errors.New("core: transaction invalide")
+	ErrUnsupported = errors.New("core: pas encore géré")
+)
+
+func invalid(reason string) error { return fmt.Errorf("%w : %s", ErrInvalidTx, reason) }
+
+// Apply vérifie puis exécute une transaction.
+// En cas d'erreur, l'état n'est pas modifié.
+func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
+	// 1. Vérifications : rien n'est modifié ici.
+	from, err := t.Sender()
+	if err != nil {
+		return nil, err
+	}
+	sender := state.Address(from)
+
+	if t.To == nil {
+		return nil, fmt.Errorf("%w : création de contrat", ErrUnsupported)
+	}
+	to := state.Address(*t.To)
+	if isPrecompile(to) {
+		return nil, fmt.Errorf("%w : précompilés", ErrUnsupported)
+	}
+	if t.ChainID != nil && t.ChainID.Cmp(env.ChainID) != 0 {
+		return nil, invalid("mauvais chainId")
+	}
+
+	var nonce uint64
+	if a := s[sender]; a != nil {
+		if len(a.Code) != 0 {
+			return nil, invalid("l'expéditeur a du code")
+		}
+		nonce = a.Nonce
+	}
+	if t.Nonce != nonce || nonce == math.MaxUint64 {
+		return nil, invalid("mauvais nonce")
+	}
+	if t.MaxFee.Cmp(env.BaseFee) < 0 || t.MaxFee.Cmp(t.MaxPriorityFee) < 0 {
+		return nil, invalid("frais incohérents")
+	}
+
+	intrinsic, floor := intrinsicGas(t)
+	if t.Gas < max(intrinsic, floor) || t.Gas > maxTxGas || t.Gas > env.GasAvailable {
+		return nil, invalid("limite de gas incorrecte")
+	}
+
+	db := state.NewDB(s)
+	gasLimit := new(big.Int).SetUint64(t.Gas)
+	// Le solde doit couvrir le pire cas : gas * maxFee + valeur.
+	worst := new(big.Int).Mul(gasLimit, t.MaxFee)
+	worst.Add(worst, t.Value)
+	if db.Balance(sender).Cmp(worst) < 0 {
+		return nil, invalid("solde insuffisant")
+	}
+
+	// 2. Prix réel et achat du gas.
+	price := new(big.Int).Add(env.BaseFee, t.MaxPriorityFee)
+	if price.Cmp(t.MaxFee) > 0 {
+		price.Set(t.MaxFee)
+	}
+	db.AddBalance(sender, new(big.Int).Neg(new(big.Int).Mul(gasLimit, price)))
+	s[sender].Nonce++ // s[sender] existe : il avait de quoi payer
+
+	// Les cases de l'access list sont déjà "chaudes".
+	for _, entry := range t.AccessList.Items {
+		addr := state.Address(entry.Items[0].Data)
+		for _, slot := range entry.Items[1].Items {
+			db.AccessSlot(addr, crypto.Hash(slot.Data))
+		}
+	}
+
+	// 3. Transfert et exécution, annulables ensemble.
+	snapshot := db.Snapshot()
+	db.AddBalance(sender, new(big.Int).Neg(t.Value))
+	db.AddBalance(to, t.Value)
+
+	frame := evm.Frame{Gas: t.Gas - intrinsic, State: db, Address: to}
+	if a := s[to]; a != nil {
+		frame.Code = a.Code
+	}
+	runErr := frame.Run()
+	if errors.Is(runErr, evm.ErrInvalidOpcode) {
+		// Peut-être une instruction que nous n'avons pas encore écrite :
+		// mieux vaut s'arrêter que produire une racine fausse.
+		db.Revert(0)
+		s[sender].Nonce--
+		return nil, fmt.Errorf("%w : %v", ErrUnsupported, runErr)
+	}
+	if runErr != nil {
+		db.Revert(snapshot)
+	}
+
+	// 4. Remboursement (plafonné à 1/5) et paiement des frais.
+	used := t.Gas - frame.Gas
+	used -= min(uint64(db.Refund), used/5)
+	used = max(used, floor)
+
+	back := new(big.Int).SetUint64(t.Gas - used)
+	db.AddBalance(sender, back.Mul(back, price))
+
+	// Le validateur reçoit le pourboire ; le base fee est détruit.
+	tip := new(big.Int).Sub(price, env.BaseFee)
+	db.AddBalance(env.Coinbase, tip.Mul(tip, new(big.Int).SetUint64(used)))
+
+	db.DeleteIfEmpty(to)
+	db.DeleteIfEmpty(env.Coinbase)
+
+	return &Result{Success: runErr == nil, GasUsed: used}, nil
+}
+
+// isPrecompile reconnaît les adresses 0x01 à 0x11 et 0x100.
+func isPrecompile(a state.Address) bool {
+	for _, b := range a[:18] {
+		if b != 0 {
+			return false
+		}
+	}
+	n := int(a[18])<<8 | int(a[19])
+	return (n >= 1 && n <= 0x11) || n == 0x100
+}
