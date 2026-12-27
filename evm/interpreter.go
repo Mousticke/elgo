@@ -110,6 +110,8 @@ func (f *Frame) step(op byte) error {
 		return f.copyToMemory(f.Code)
 	case op >= LOG0 && op <= LOG4:
 		return f.log(int(op - LOG0))
+	case op == CREATE || op == CREATE2:
+		return f.create(op)
 	case op == CALL || op == DELEGATECALL || op == STATICCALL:
 		return f.call(op)
 	case op == RETURNDATASIZE:

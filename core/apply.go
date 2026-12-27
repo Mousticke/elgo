@@ -45,10 +45,16 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	}
 	sender := state.Address(from)
 
-	if t.To == nil {
-		return nil, fmt.Errorf("%w : création de contrat", ErrUnsupported)
+	creation := t.To == nil
+	var to state.Address
+	if creation {
+		to = evm.CreateAddress(sender, t.Nonce)
+		if len(t.Data) > evm.MaxInitCodeSize {
+			return nil, invalid("code d'initialisation trop long")
+		}
+	} else {
+		to = state.Address(*t.To)
 	}
-	to := state.Address(*t.To)
 	if evm.IsPrecompile(to) {
 		return nil, fmt.Errorf("%w : précompilés", ErrUnsupported)
 	}
@@ -106,20 +112,32 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 
 	// 3. Transfert et exécution, annulables ensemble.
 	snapshot := db.Snapshot()
-	db.AddBalance(sender, new(big.Int).Neg(t.Value))
-	db.AddBalance(to, t.Value)
-
 	frame := evm.Frame{
 		Gas: t.Gas - intrinsic, State: db, Address: to,
-		Caller: sender, Origin: sender, Input: t.Data,
+		Caller: sender, Origin: sender,
 	}
 	// Les deux valeurs tiennent sur 256 bits : tx.Decode l'a vérifié.
 	frame.Value.SetFromBig(t.Value)
 	frame.GasPrice.SetFromBig(price)
-	if a := s[to]; a != nil {
-		frame.Code = a.Code
+
+	var runErr error
+	if creation && db.Occupied(to) {
+		frame.Gas, runErr = 0, evm.ErrCreate
+	} else {
+		if creation {
+			db.SetNonce(to, 1)
+			frame.Code = t.Data
+		} else {
+			frame.Code, frame.Input = db.Code(to), t.Data
+		}
+		db.AddBalance(sender, new(big.Int).Neg(t.Value))
+		db.AddBalance(to, t.Value)
+		if creation {
+			runErr = frame.Deploy()
+		} else {
+			runErr = frame.Run()
+		}
 	}
-	runErr := frame.Run()
 	if errors.Is(runErr, evm.ErrInvalidOpcode) || errors.Is(runErr, evm.ErrUnsupported) {
 		// Peut-être une instruction que nous n'avons pas encore écrite :
 		// mieux vaut s'arrêter que produire une racine fausse.

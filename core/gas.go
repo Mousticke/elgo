@@ -21,7 +21,7 @@ func intrinsicGas(t *tx.Transaction) (intrinsic, floor uint64) {
 			tokens += 4
 		}
 	}
-	intrinsic = txBaseGas + 4*tokens
+	intrinsic = txBaseGas + 4*tokens + creationGas(t)
 	for _, entry := range t.AccessList.Items {
 		intrinsic += addressGas + slotGas*uint64(len(entry.Items[1].Items))
 	}
