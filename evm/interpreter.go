@@ -1,0 +1,131 @@
+package evm
+
+import (
+	"errors"
+	"fmt"
+
+	"elgo/state"
+
+	"github.com/holiman/uint256"
+)
+
+var (
+	ErrOutOfGas      = errors.New("evm: plus assez de gas")
+	ErrInvalidOpcode = errors.New("evm: opcode non géré")
+	ErrReverted      = errors.New("evm: exécution annulée (REVERT)")
+)
+
+// Frame est l'état d'une exécution.
+type Frame struct {
+	Code  []byte
+	Gas   uint64
+	Stack Stack
+
+	State   *state.DB
+	Address state.Address // le contrat en cours d'exécution
+
+	Memory []byte
+	Output []byte // ce que RETURN a renvoyé
+
+	pc        int // position de la prochaine instruction
+	halted    bool
+	jumpDests []bool
+}
+
+// Run exécute le code. En cas d'échec, les changements d'état sont annulés.
+// REVERT conserve le gas restant ; les autres erreurs le consomment en entier.
+func (f *Frame) Run() error {
+	var snapshot int
+	if f.State != nil {
+		snapshot = f.State.Snapshot()
+	}
+	err := f.loop()
+	if err == nil {
+		return nil
+	}
+	if f.State != nil {
+		f.State.Revert(snapshot)
+	}
+	if !errors.Is(err, ErrReverted) {
+		f.Gas = 0
+	}
+	return err
+}
+
+func (f *Frame) loop() error {
+	// Arriver à la fin du code équivaut à STOP.
+	for !f.halted && f.pc < len(f.Code) {
+		op := f.Code[f.pc]
+		f.pc++
+
+		if op == STOP {
+			return nil
+		}
+		if err := f.step(op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// step exécute une instruction.
+func (f *Frame) step(op byte) error {
+	if b, ok := binaryOps[op]; ok {
+		return f.binary(b)
+	}
+	switch {
+	case op == SLOAD:
+		return f.sload()
+	case op == SSTORE:
+		return f.sstore()
+	case op == REVERT:
+		if err := f.doReturn(); err != nil {
+			return err
+		}
+		return ErrReverted
+	case op == MLOAD:
+		return f.mload()
+	case op == MSTORE:
+		return f.mstore(32)
+	case op == MSTORE8:
+		return f.mstore(1)
+	case op == JUMP:
+		return f.jump()
+	case op == JUMPI:
+		return f.jumpi()
+	case op == JUMPDEST:
+		return f.useGas(1)
+	case op == PC:
+		return f.pushValue(func() uint64 { return uint64(f.pc - 1) })
+	case op == MSIZE:
+		return f.pushValue(func() uint64 { return uint64(len(f.Memory)) })
+	case op == GAS:
+		return f.pushValue(func() uint64 { return f.Gas })
+	case op == RETURN:
+		return f.doReturn()
+	case op == ISZERO:
+		return f.unary(func(z, a *uint256.Int) { setBool(z, a.IsZero()) })
+	case op == NOT:
+		return f.unary(func(z, a *uint256.Int) { z.Not(a) })
+	case op == ADDMOD || op == MULMOD:
+		return f.modular(op)
+	case op == POP:
+		return f.popOp()
+	case op >= PUSH0 && op <= PUSH32:
+		return f.push(int(op - PUSH0))
+	case op >= DUP1 && op <= DUP16:
+		return f.dup(int(op-DUP1) + 1)
+	case op >= SWAP1 && op <= SWAP16:
+		return f.swap(int(op-SWAP1) + 1)
+	}
+	return fmt.Errorf("%w : 0x%02x", ErrInvalidOpcode, op)
+}
+
+// useGas débite le coût d'une instruction.
+func (f *Frame) useGas(cost uint64) error {
+	if f.Gas < cost {
+		return ErrOutOfGas
+	}
+	f.Gas -= cost
+	return nil
+}
