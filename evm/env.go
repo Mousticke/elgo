@@ -109,6 +109,9 @@ func (f *Frame) keccak() error {
 
 // log émet un événement avec n "topics" (mots indexés).
 func (f *Frame) log(n int) error {
+	if f.static {
+		return ErrWriteProtection
+	}
 	data, err := f.popRegion()
 	if err != nil {
 		return err

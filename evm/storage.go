@@ -40,6 +40,9 @@ func (f *Frame) sload() error {
 }
 
 func (f *Frame) sstore() error {
+	if f.static {
+		return ErrWriteProtection
+	}
 	// EIP-2200 : interdit s'il reste 2300 gas ou moins.
 	if f.Gas <= sstoreGuard {
 		return ErrOutOfGas

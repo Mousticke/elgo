@@ -49,7 +49,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		return nil, fmt.Errorf("%w : création de contrat", ErrUnsupported)
 	}
 	to := state.Address(*t.To)
-	if isPrecompile(to) {
+	if evm.IsPrecompile(to) {
 		return nil, fmt.Errorf("%w : précompilés", ErrUnsupported)
 	}
 	if t.ChainID != nil && t.ChainID.Cmp(env.ChainID) != 0 {
@@ -92,9 +92,13 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	db.AddBalance(sender, new(big.Int).Neg(new(big.Int).Mul(gasLimit, price)))
 	s[sender].Nonce++ // s[sender] existe : il avait de quoi payer
 
-	// Les cases de l'access list sont déjà "chaudes".
+	// Sont "chauds" dès le départ : les participants et l'access list.
+	db.AccessAddress(sender)
+	db.AccessAddress(to)
+	db.AccessAddress(env.Coinbase)
 	for _, entry := range t.AccessList.Items {
 		addr := state.Address(entry.Items[0].Data)
+		db.AccessAddress(addr)
 		for _, slot := range entry.Items[1].Items {
 			db.AccessSlot(addr, crypto.Hash(slot.Data))
 		}
@@ -116,7 +120,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		frame.Code = a.Code
 	}
 	runErr := frame.Run()
-	if errors.Is(runErr, evm.ErrInvalidOpcode) {
+	if errors.Is(runErr, evm.ErrInvalidOpcode) || errors.Is(runErr, evm.ErrUnsupported) {
 		// Peut-être une instruction que nous n'avons pas encore écrite :
 		// mieux vaut s'arrêter que produire une racine fausse.
 		db.Revert(0)
@@ -143,15 +147,4 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	db.DeleteIfEmpty(env.Coinbase)
 
 	return &Result{Success: runErr == nil, GasUsed: used, Logs: db.Logs}, nil
-}
-
-// isPrecompile reconnaît les adresses 0x01 à 0x11 et 0x100.
-func isPrecompile(a state.Address) bool {
-	for _, b := range a[:18] {
-		if b != 0 {
-			return false
-		}
-	}
-	n := int(a[18])<<8 | int(a[19])
-	return (n >= 1 && n <= 0x11) || n == 0x100
 }

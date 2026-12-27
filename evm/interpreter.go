@@ -33,6 +33,10 @@ type Frame struct {
 	Memory []byte
 	Output []byte // ce que RETURN a renvoyé
 
+	ReturnData []byte // retour du dernier appel
+
+	depth     int
+	static    bool
 	pc        int // position de la prochaine instruction
 	halted    bool
 	jumpDests []bool
@@ -106,6 +110,16 @@ func (f *Frame) step(op byte) error {
 		return f.copyToMemory(f.Code)
 	case op >= LOG0 && op <= LOG4:
 		return f.log(int(op - LOG0))
+	case op == CALL || op == DELEGATECALL || op == STATICCALL:
+		return f.call(op)
+	case op == RETURNDATASIZE:
+		return f.pushValue(func() uint64 { return uint64(len(f.ReturnData)) })
+	case op == RETURNDATACOPY:
+		return f.returndatacopy()
+	case op == MCOPY:
+		return f.mcopy()
+	case op == EXTCODESIZE:
+		return f.extcodesize()
 	case op == SLOAD:
 		return f.sload()
 	case op == SSTORE:

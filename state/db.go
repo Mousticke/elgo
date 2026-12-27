@@ -15,6 +15,7 @@ type DB struct {
 
 	warm     map[slotKey]bool        // cases déjà accédées
 	original map[slotKey]crypto.Hash // valeurs en début de transaction
+	warmAddr map[Address]bool        // adresses déjà accédées
 	journal  []func()                // comment défaire chaque changement
 }
 
@@ -22,6 +23,7 @@ type DB struct {
 func NewDB(s State) *DB {
 	return &DB{
 		Accounts: s,
+		warmAddr: map[Address]bool{},
 		warm:     map[slotKey]bool{},
 		original: map[slotKey]crypto.Hash{},
 	}
