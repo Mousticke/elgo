@@ -74,7 +74,7 @@ func (f *Frame) call(op byte) error {
 	requested, target := head[0], state.Address(head[1].Bytes20())
 
 	var value uint256.Int // seul CALL a un montant
-	if op == CALL {
+	if op == CALL || op == CALLCODE {
 		if value, err = f.Stack.pop(); err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func (f *Frame) call(op byte) error {
 	if err != nil {
 		return err
 	}
-	if f.static && !value.IsZero() {
+	if f.static && op == CALL && !value.IsZero() {
 		return ErrWriteProtection
 	}
 
@@ -100,7 +100,7 @@ func (f *Frame) call(op byte) error {
 	cost := f.accessCost(target)
 	if !value.IsZero() {
 		cost += valueCost
-		if a := f.State.Accounts[target]; a == nil || a.Empty() {
+		if a := f.State.Accounts[target]; op == CALL && (a == nil || a.Empty()) {
 			cost += newAccount
 		}
 	}
@@ -128,8 +128,12 @@ func (f *Frame) call(op byte) error {
 		return fmt.Errorf("%w : précompilé", ErrUnsupported)
 	}
 
+	if IsDelegation(f.State.Code(target)) {
+		return fmt.Errorf("%w : délégation EIP-7702", ErrUnsupported)
+	}
 	child := Frame{
-		Code: f.State.Code(target), Gas: gas, Input: input,
+		Block: f.Block,
+		Code:  f.State.Code(target), Gas: gas, Input: input,
 		State: f.State, Address: target, Caller: f.Address, Value: value,
 		Origin: f.Origin, GasPrice: f.GasPrice,
 		depth: f.depth + 1, static: f.static || op == STATICCALL,
@@ -139,6 +143,10 @@ func (f *Frame) call(op byte) error {
 		child.Address, child.Caller, child.Value = f.Address, f.Caller, f.Value
 	}
 
+	if op == CALLCODE {
+		child.Address = f.Address // le code de la cible, sur mon compte
+	}
+
 	snapshot := f.State.Snapshot()
 	if op == CALL {
 		f.State.AddBalance(f.Address, f.State.Balance(f.Address).Neg(amount))
@@ -146,7 +154,7 @@ func (f *Frame) call(op byte) error {
 		f.State.AddBalance(target, amount)
 	}
 	childErr := child.Run()
-	if errors.Is(childErr, ErrUnsupported) || errors.Is(childErr, ErrInvalidOpcode) {
+	if errors.Is(childErr, ErrUnsupported) {
 		return childErr // on ne continue pas avec un résultat faux
 	}
 	if childErr != nil {
@@ -216,9 +224,6 @@ func (f *Frame) extcodesize() error {
 		return err
 	}
 	addr := state.Address(word.Bytes20())
-	if IsPrecompile(addr) {
-		return fmt.Errorf("%w : précompilé", ErrUnsupported)
-	}
 	if err := f.useGas(f.accessCost(addr)); err != nil {
 		return err
 	}

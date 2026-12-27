@@ -115,17 +115,19 @@ func (f *Frame) create(op byte) error {
 	}
 
 	snapshot := f.State.Snapshot()
+	f.State.MarkCreated(addr)
 	f.State.SetNonce(addr, 1)
 	f.State.AddBalance(f.Address, new(big.Int).Neg(amount))
 	f.State.AddBalance(addr, amount)
 
 	child := Frame{
-		Code: initCode, Gas: gas,
+		Block: f.Block,
+		Code:  initCode, Gas: gas,
 		State: f.State, Address: addr, Caller: f.Address, Value: value,
 		Origin: f.Origin, GasPrice: f.GasPrice, depth: f.depth + 1,
 	}
 	childErr := child.Deploy()
-	if errors.Is(childErr, ErrUnsupported) || errors.Is(childErr, ErrInvalidOpcode) {
+	if errors.Is(childErr, ErrUnsupported) {
 		return childErr
 	}
 	f.Gas += child.Gas

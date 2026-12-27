@@ -35,6 +35,8 @@ type Frame struct {
 
 	ReturnData []byte // retour du dernier appel
 
+	Block *Block
+
 	depth     int
 	static    bool
 	pc        int // position de la prochaine instruction
@@ -110,9 +112,33 @@ func (f *Frame) step(op byte) error {
 		return f.copyToMemory(f.Code)
 	case op >= LOG0 && op <= LOG4:
 		return f.log(int(op - LOG0))
+	case op == INVALID:
+		return ErrInvalidOpcode
+	case op == CLZ:
+		return f.clz()
+	case op == BALANCE:
+		return f.balance()
+	case op == SELFBALANCE:
+		return f.selfbalance()
+	case op == EXTCODECOPY:
+		return f.extcodecopy()
+	case op == EXTCODEHASH:
+		return f.extcodehash()
+	case op == TLOAD:
+		return f.tload()
+	case op == TSTORE:
+		return f.tstore()
+	case op == SELFDESTRUCT:
+		return f.selfdestruct()
+	case op == BLOCKHASH:
+		return f.blockhash()
+	case op == BLOBHASH:
+		return f.blobhash()
+	case op >= COINBASE && op <= BLOBBASEFEE:
+		return f.blockInfo(op)
 	case op == CREATE || op == CREATE2:
 		return f.create(op)
-	case op == CALL || op == DELEGATECALL || op == STATICCALL:
+	case op == CALL || op == CALLCODE || op == DELEGATECALL || op == STATICCALL:
 		return f.call(op)
 	case op == RETURNDATASIZE:
 		return f.pushValue(func() uint64 { return uint64(len(f.ReturnData)) })

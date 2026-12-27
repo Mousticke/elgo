@@ -13,19 +13,25 @@ type DB struct {
 	Refund   int64 // gas à rembourser à la fin de la transaction
 	Logs     []Log
 
-	warm     map[slotKey]bool        // cases déjà accédées
-	original map[slotKey]crypto.Hash // valeurs en début de transaction
-	warmAddr map[Address]bool        // adresses déjà accédées
-	journal  []func()                // comment défaire chaque changement
+	warm      map[slotKey]bool        // cases déjà accédées
+	original  map[slotKey]crypto.Hash // valeurs en début de transaction
+	warmAddr  map[Address]bool        // adresses déjà accédées
+	transient map[slotKey]crypto.Hash
+	created   map[Address]bool
+	destroyed map[Address]bool
+	journal   []func() // comment défaire chaque changement
 }
 
 // NewDB prépare l'état pour UNE transaction.
 func NewDB(s State) *DB {
 	return &DB{
-		Accounts: s,
-		warmAddr: map[Address]bool{},
-		warm:     map[slotKey]bool{},
-		original: map[slotKey]crypto.Hash{},
+		Accounts:  s,
+		transient: map[slotKey]crypto.Hash{},
+		created:   map[Address]bool{},
+		destroyed: map[Address]bool{},
+		warmAddr:  map[Address]bool{},
+		warm:      map[slotKey]bool{},
+		original:  map[slotKey]crypto.Hash{},
 	}
 }
 

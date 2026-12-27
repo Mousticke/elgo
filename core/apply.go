@@ -19,6 +19,12 @@ type Env struct {
 	BaseFee      *big.Int
 	Coinbase     state.Address
 	GasAvailable uint64 // gas restant dans le bloc
+
+	Number        uint64
+	Timestamp     uint64
+	Random        crypto.Hash
+	ExcessBlobGas uint64
+	BlockHash     func(uint64) crypto.Hash
 }
 
 // Result est ce qui s'est passé pour une transaction VALIDE.
@@ -64,7 +70,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 
 	var nonce uint64
 	if a := s[sender]; a != nil {
-		if len(a.Code) != 0 {
+		if len(a.Code) != 0 && !evm.IsDelegation(a.Code) {
 			return nil, invalid("l'expéditeur a du code")
 		}
 		nonce = a.Nonce
@@ -102,6 +108,13 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	db.AccessAddress(sender)
 	db.AccessAddress(to)
 	db.AccessAddress(env.Coinbase)
+	for n := range 0x101 { // les précompilés aussi
+		var p state.Address
+		p[18], p[19] = byte(n>>8), byte(n)
+		if evm.IsPrecompile(p) {
+			db.AccessAddress(p)
+		}
+	}
 	for _, entry := range t.AccessList.Items {
 		addr := state.Address(entry.Items[0].Data)
 		db.AccessAddress(addr)
@@ -114,7 +127,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	snapshot := db.Snapshot()
 	frame := evm.Frame{
 		Gas: t.Gas - intrinsic, State: db, Address: to,
-		Caller: sender, Origin: sender,
+		Caller: sender, Origin: sender, Block: blockContext(env),
 	}
 	// Les deux valeurs tiennent sur 256 bits : tx.Decode l'a vérifié.
 	frame.Value.SetFromBig(t.Value)
@@ -125,20 +138,26 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		frame.Gas, runErr = 0, evm.ErrCreate
 	} else {
 		if creation {
+			db.MarkCreated(to)
 			db.SetNonce(to, 1)
 			frame.Code = t.Data
 		} else {
 			frame.Code, frame.Input = db.Code(to), t.Data
+			if evm.IsDelegation(frame.Code) {
+				runErr = evm.ErrUnsupported
+			}
 		}
 		db.AddBalance(sender, new(big.Int).Neg(t.Value))
 		db.AddBalance(to, t.Value)
 		if creation {
 			runErr = frame.Deploy()
 		} else {
-			runErr = frame.Run()
+			if runErr == nil {
+				runErr = frame.Run()
+			}
 		}
 	}
-	if errors.Is(runErr, evm.ErrInvalidOpcode) || errors.Is(runErr, evm.ErrUnsupported) {
+	if errors.Is(runErr, evm.ErrUnsupported) {
 		// Peut-être une instruction que nous n'avons pas encore écrite :
 		// mieux vaut s'arrêter que produire une racine fausse.
 		db.Revert(0)
@@ -161,6 +180,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	tip := new(big.Int).Sub(price, env.BaseFee)
 	db.AddBalance(env.Coinbase, tip.Mul(tip, new(big.Int).SetUint64(used)))
 
+	db.Finalize() // SELFDESTRUCT
 	db.DeleteIfEmpty(to)
 	db.DeleteIfEmpty(env.Coinbase)
 
