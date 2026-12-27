@@ -13,12 +13,20 @@ var ErrSignature = errors.New("crypto: signature invalide")
 // halfN est la moitié de l'ordre de la courbe.
 var halfN = new(big.Int).Rsh(secp256k1.S256().N, 1)
 
-// RecoverAddress retrouve l'adresse qui a signé hash.
+// RecoverAddress retrouve l'expéditeur d'une transaction.
 func RecoverAddress(hash Hash, r, s *big.Int, yParity byte) (addr [20]byte, err error) {
 	// s doit être dans la moitié basse (EIP-2), sinon une même
 	// transaction aurait deux signatures valides.
-	if r.Sign() <= 0 || r.Cmp(secp256k1.S256().N) >= 0 ||
-		s.Sign() <= 0 || s.Cmp(halfN) > 0 || yParity > 1 {
+	if s.Cmp(halfN) > 0 {
+		return addr, ErrSignature
+	}
+	return Ecrecover(hash, r, s, yParity)
+}
+
+// Ecrecover est la version sans la règle sur s, pour le précompilé.
+func Ecrecover(hash Hash, r, s *big.Int, yParity byte) (addr [20]byte, err error) {
+	n := secp256k1.S256().N
+	if r.Sign() <= 0 || r.Cmp(n) >= 0 || s.Sign() <= 0 || s.Cmp(n) >= 0 || yParity > 1 {
 		return addr, ErrSignature
 	}
 

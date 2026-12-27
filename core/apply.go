@@ -61,9 +61,6 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	} else {
 		to = state.Address(*t.To)
 	}
-	if evm.IsPrecompile(to) {
-		return nil, fmt.Errorf("%w : précompilés", ErrUnsupported)
-	}
 	if t.ChainID != nil && t.ChainID.Cmp(env.ChainID) != 0 {
 		return nil, invalid("mauvais chainId")
 	}
@@ -149,12 +146,13 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		}
 		db.AddBalance(sender, new(big.Int).Neg(t.Value))
 		db.AddBalance(to, t.Value)
-		if creation {
+		switch {
+		case creation:
 			runErr = frame.Deploy()
-		} else {
-			if runErr == nil {
-				runErr = frame.Run()
-			}
+		case evm.IsPrecompile(to):
+			frame.Output, frame.Gas, runErr = evm.RunPrecompile(to, t.Data, frame.Gas)
+		case runErr == nil:
+			runErr = frame.Run()
 		}
 	}
 	if errors.Is(runErr, evm.ErrUnsupported) {

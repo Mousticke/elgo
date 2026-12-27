@@ -124,9 +124,6 @@ func (f *Frame) call(op byte) error {
 		f.Gas += gas // l'appel n'a pas lieu
 		return f.Stack.push(uint256.Int{})
 	}
-	if IsPrecompile(target) {
-		return fmt.Errorf("%w : précompilé", ErrUnsupported)
-	}
 
 	if IsDelegation(f.State.Code(target)) {
 		return fmt.Errorf("%w : délégation EIP-7702", ErrUnsupported)
@@ -153,7 +150,12 @@ func (f *Frame) call(op byte) error {
 		// Le solde a été débité ci-dessus, on crédite la cible.
 		f.State.AddBalance(target, amount)
 	}
-	childErr := child.Run()
+	var childErr error
+	if IsPrecompile(target) {
+		child.Output, child.Gas, childErr = RunPrecompile(target, input, gas)
+	} else {
+		childErr = child.Run()
+	}
 	if errors.Is(childErr, ErrUnsupported) {
 		return childErr // on ne continue pas avec un résultat faux
 	}
