@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/big"
@@ -22,6 +23,8 @@ func RunPrecompile(addr state.Address, input []byte, gas uint64) ([]byte, uint64
 	words := uint64((len(input) + 31) / 32)
 	var cost uint64
 	var run func() []byte
+	var check func([]byte) ([]byte, error) // pour ceux qui peuvent refuser l'entrée
+	size := uint64(len(input))
 
 	switch n := int(addr[18])<<8 | int(addr[19]); n {
 	case 0x01:
@@ -42,6 +45,33 @@ func RunPrecompile(addr state.Address, input []byte, gas uint64) ([]byte, uint64
 			return nil, 0, err
 		}
 		cost, run = m.gas(), m.run
+	case 0x06:
+		cost, check = 150, bnAdd
+	case 0x07:
+		cost, check = 6000, bnMul
+	case 0x08:
+		cost, check = 45000+34000*(size/192), bnPairing
+	case 0x09:
+		if size != 213 || input[212] > 1 {
+			return nil, 0, ErrPrecompileInput
+		}
+		cost, run = uint64(binary.BigEndian.Uint32(input)), func() []byte { return blake2f(input) }
+	case 0x0a:
+		cost, check = 50000, pointEvaluation
+	case 0x0b:
+		cost, check = 375, blsG1Add
+	case 0x0c:
+		cost, check = msmGas(size/160, 12000, &g1Discount), blsG1MSM
+	case 0x0d:
+		cost, check = 600, blsG2Add
+	case 0x0e:
+		cost, check = msmGas(size/288, 22500, &g2Discount), blsG2MSM
+	case 0x0f:
+		cost, check = 37700+32600*(size/384), blsPairing
+	case 0x10:
+		cost, check = 5500, blsMapG1
+	case 0x11:
+		cost, check = 23800, blsMapG2
 	case 0x100:
 		cost, run = 6900, func() []byte { return p256Verify(input) }
 	default:
@@ -51,7 +81,14 @@ func RunPrecompile(addr state.Address, input []byte, gas uint64) ([]byte, uint64
 	if gas < cost {
 		return nil, 0, ErrOutOfGas
 	}
-	return run(), gas - cost, nil
+	if check == nil {
+		return run(), gas - cost, nil
+	}
+	out, err := check(input)
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, gas - cost, nil
 }
 
 // rightPad complète l'entrée avec des zéros jusqu'à au moins n octets.
