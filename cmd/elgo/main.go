@@ -1,7 +1,8 @@
-// La commande elgo calcule la racine d'état d'un fichier genesis.
+// La commande elgo calcule le bloc 0 d'un fichier genesis.
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 
@@ -20,16 +21,21 @@ func main() {
 }
 
 func run(path string) error {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
-	s, err := genesis.Load(f)
+	s, err := genesis.Load(bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%d comptes\nracine d'état : 0x%x\n", len(s), s.Root())
+	root := s.Root()
+	header, err := genesis.Header(data, root)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d comptes\nracine d'état : 0x%x\n", len(s), root)
+	fmt.Printf("hash du bloc 0 : 0x%x\n", header.Hash())
 	return nil
 }
