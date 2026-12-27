@@ -1,4 +1,4 @@
-// Package tx décode les transactions (types "legacy" et EIP-1559).
+// Package tx décode les transactions.
 package tx
 
 import (
@@ -24,6 +24,10 @@ type Transaction struct {
 	Data           []byte
 	AccessList     rlp.Item
 
+	MaxBlobFee     *big.Int        // type 3
+	BlobHashes     []crypto.Hash   // type 3
+	Authorizations []Authorization // type 4
+
 	Hash        crypto.Hash // identifiant de la transaction
 	signingHash crypto.Hash // ce qui a été signé
 	r, s        *big.Int
@@ -44,43 +48,11 @@ func Decode(raw []byte) (*Transaction, error) {
 	switch {
 	case raw[0] >= 0xc0: // une liste RLP : ancien format
 		return t, t.decodeLegacy(raw)
-	case raw[0] == 0x02:
-		t.Type = 2
-		return t, t.decodeDynamicFee(raw[1:])
+	case raw[0] >= 1 && raw[0] <= 4:
+		t.Type = raw[0]
+		return t, t.decodeTyped(raw[1:])
 	}
 	return nil, errors.New("tx: type non géré")
-}
-
-// decodeDynamicFee lit les 12 champs d'une transaction EIP-1559.
-func (t *Transaction) decodeDynamicFee(payload []byte) error {
-	item, err := rlp.Decode(payload)
-	if err != nil {
-		return err
-	}
-	if !item.IsList || len(item.Items) != 12 {
-		return ErrInvalid
-	}
-	r := reader{items: item.Items}
-	t.ChainID = r.big()
-	t.Nonce = r.uint()
-	t.MaxPriorityFee = r.big()
-	t.MaxFee = r.big()
-	t.Gas = r.uint()
-	t.To = r.address()
-	t.Value = r.big()
-	t.Data = r.bytes()
-	t.AccessList = r.accessList()
-	parity := r.uint()
-	t.r, t.s = r.big(), r.big()
-	if r.err != nil || parity > 1 {
-		return ErrInvalid
-	}
-	t.yParity = byte(parity)
-
-	// On signe le type suivi des 9 premiers champs.
-	unsigned := rlp.Item{IsList: true, Items: item.Items[:9]}
-	t.signingHash = crypto.Keccak256([]byte{0x02}, unsigned.Encode())
-	return nil
 }
 
 // decodeLegacy lit les 9 champs de l'ancien format.

@@ -18,6 +18,7 @@ type Block struct {
 	BaseFee     uint256.Int
 	BlobBaseFee uint256.Int
 	Hash        func(number uint64) crypto.Hash // blocs précédents
+	BlobHashes  []crypto.Hash                   // de la transaction en cours
 }
 
 const (
@@ -80,13 +81,18 @@ func (f *Frame) blockhash() error {
 	return f.Stack.push(n)
 }
 
-// blobhash vaut toujours 0 : nous ne gérons pas encore les transactions à blobs.
+// blobhash lit le hash du blob numéro i de la transaction.
 func (f *Frame) blobhash() error {
 	if err := f.useGas(3); err != nil {
 		return err
 	}
-	if _, err := f.Stack.pop(); err != nil {
+	i, err := f.Stack.pop()
+	if err != nil {
 		return err
 	}
-	return f.Stack.push(uint256.Int{})
+	var v uint256.Int
+	if hashes := f.block().BlobHashes; i.IsUint64() && i.Uint64() < uint64(len(hashes)) {
+		v.SetBytes(hashes[i.Uint64()][:])
+	}
+	return f.Stack.push(v)
 }

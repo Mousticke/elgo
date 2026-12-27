@@ -79,6 +79,10 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		return nil, invalid("frais incohérents")
 	}
 
+	if err := checkType(t, env); err != nil {
+		return nil, err
+	}
+
 	intrinsic, floor := intrinsicGas(t)
 	if t.Gas < max(intrinsic, floor) || t.Gas > maxTxGas || t.Gas > env.GasAvailable {
 		return nil, invalid("limite de gas incorrecte")
@@ -89,6 +93,10 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	// Le solde doit couvrir le pire cas : gas * maxFee + valeur.
 	worst := new(big.Int).Mul(gasLimit, t.MaxFee)
 	worst.Add(worst, t.Value)
+	blobGas := big.NewInt(int64(len(t.BlobHashes)) * blobGasPerBlob)
+	if t.Type == 3 {
+		worst.Add(worst, new(big.Int).Mul(blobGas, t.MaxBlobFee))
+	}
 	if db.Balance(sender).Cmp(worst) < 0 {
 		return nil, invalid("solde insuffisant")
 	}
@@ -100,6 +108,9 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	}
 	db.AddBalance(sender, new(big.Int).Neg(new(big.Int).Mul(gasLimit, price)))
 	s[sender].Nonce++ // s[sender] existe : il avait de quoi payer
+	// Le gas des blobs est détruit, jamais remboursé.
+	blobFee := new(big.Int).Mul(blobGas, blobBaseFee(env.ExcessBlobGas))
+	db.AddBalance(sender, blobFee.Neg(blobFee))
 
 	// Sont "chauds" dès le départ : les participants et l'access list.
 	db.AccessAddress(sender)
@@ -120,11 +131,16 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		}
 	}
 
+	// Les délégations restent même si l'exécution échoue.
+	applyAuthorizations(db, t, env.ChainID)
+
 	// 3. Transfert et exécution, annulables ensemble.
 	snapshot := db.Snapshot()
+	block := blockContext(env)
+	block.BlobHashes = t.BlobHashes
 	frame := evm.Frame{
 		Gas: t.Gas - intrinsic, State: db, Address: to,
-		Caller: sender, Origin: sender, Block: blockContext(env),
+		Caller: sender, Origin: sender, Block: block,
 	}
 	// Les deux valeurs tiennent sur 256 bits : tx.Decode l'a vérifié.
 	frame.Value.SetFromBig(t.Value)
@@ -141,7 +157,12 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		} else {
 			frame.Code, frame.Input = db.Code(to), t.Data
 			if evm.IsDelegation(frame.Code) {
-				runErr = evm.ErrUnsupported
+				delegate := state.Address(frame.Code[3:])
+				db.AccessAddress(delegate)
+				frame.Code = db.Code(delegate)
+				if evm.IsPrecompile(delegate) {
+					frame.Code = nil
+				}
 			}
 		}
 		db.AddBalance(sender, new(big.Int).Neg(t.Value))
@@ -151,7 +172,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 			runErr = frame.Deploy()
 		case evm.IsPrecompile(to):
 			frame.Output, frame.Gas, runErr = evm.RunPrecompile(to, t.Data, frame.Gas)
-		case runErr == nil:
+		default:
 			runErr = frame.Run()
 		}
 	}

@@ -2,7 +2,6 @@ package evm
 
 import (
 	"errors"
-	"fmt"
 
 	"elgo/state"
 
@@ -104,6 +103,8 @@ func (f *Frame) call(op byte) error {
 			cost += newAccount
 		}
 	}
+	code, delegationCost := f.resolveCode(target)
+	cost += delegationCost
 	if err := f.useGas(cost); err != nil {
 		return err
 	}
@@ -125,12 +126,9 @@ func (f *Frame) call(op byte) error {
 		return f.Stack.push(uint256.Int{})
 	}
 
-	if IsDelegation(f.State.Code(target)) {
-		return fmt.Errorf("%w : délégation EIP-7702", ErrUnsupported)
-	}
 	child := Frame{
 		Block: f.Block,
-		Code:  f.State.Code(target), Gas: gas, Input: input,
+		Code:  code, Gas: gas, Input: input,
 		State: f.State, Address: target, Caller: f.Address, Value: value,
 		Origin: f.Origin, GasPrice: f.GasPrice,
 		depth: f.depth + 1, static: f.static || op == STATICCALL,

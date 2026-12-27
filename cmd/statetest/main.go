@@ -157,8 +157,6 @@ func run(tc testCase, i int) (result outcome, reason string) {
 		if err == nil {
 			logs = res.Logs
 		}
-	} else if len(raw) > 0 && (raw[0] == 1 || raw[0] == 3 || raw[0] == 4) {
-		return skipped, fmt.Sprintf("transaction de type %d", raw[0])
 	}
 	if errors.Is(err, core.ErrUnsupported) {
 		return skipped, err.Error()

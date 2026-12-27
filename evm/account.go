@@ -150,6 +150,21 @@ func (f *Frame) selfdestruct() error {
 	return nil
 }
 
+// resolveCode renvoie le code à exécuter à une adresse, en suivant une
+// délégation, et le gas d'accès supplémentaire que cela coûte.
+func (f *Frame) resolveCode(addr state.Address) (code []byte, cost uint64) {
+	code = f.State.Code(addr)
+	if !IsDelegation(code) {
+		return code, 0
+	}
+	delegate := state.Address(code[3:])
+	cost = f.accessCost(delegate)
+	if IsPrecompile(delegate) {
+		return nil, cost
+	}
+	return f.State.Code(delegate), cost
+}
+
 // IsDelegation reconnaît le code 0xef0100 + adresse (EIP-7702).
 func IsDelegation(code []byte) bool {
 	return len(code) == 23 && code[0] == 0xef && code[1] == 0x01 && code[2] == 0x00
