@@ -8,7 +8,7 @@ import (
 	"elgo/rlp"
 )
 
-// Header est un en-tête du fork Cancun (20 champs).
+// Header est un en-tête de bloc.
 // L'ordre des champs dans le RLP est imposé par le protocole.
 type Header struct {
 	ParentHash       crypto.Hash
@@ -31,13 +31,14 @@ type Header struct {
 	BlobGasUsed      uint64
 	ExcessBlobGas    uint64
 	ParentBeaconRoot crypto.Hash
+	RequestsHash     *crypto.Hash // nil avant Prague
 }
 
 // Encode renvoie le RLP de l'en-tête.
 func (h *Header) Encode() []byte {
 	b := rlp.EncodeBytes
 	u := rlp.EncodeUint
-	return rlp.EncodeList(
+	fields := [][]byte{
 		b(h.ParentHash[:]), b(h.OmmersHash[:]), b(h.Coinbase[:]),
 		b(h.StateRoot[:]), b(h.TransactionsRoot[:]), b(h.ReceiptsRoot[:]),
 		b(h.LogsBloom[:]), b(h.Difficulty.Bytes()),
@@ -45,7 +46,11 @@ func (h *Header) Encode() []byte {
 		b(h.ExtraData), b(h.MixHash[:]), b(h.Nonce[:]),
 		b(h.BaseFee.Bytes()), b(h.WithdrawalsRoot[:]),
 		u(h.BlobGasUsed), u(h.ExcessBlobGas), b(h.ParentBeaconRoot[:]),
-	)
+	}
+	if h.RequestsHash != nil {
+		fields = append(fields, b(h.RequestsHash[:]))
+	}
+	return rlp.EncodeList(fields...)
 }
 
 // Hash est l'identifiant du bloc.

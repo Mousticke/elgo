@@ -133,6 +133,7 @@ func run(tc testCase, i int) (result outcome, reason string) {
 	if !ok1 || !ok2 || err != nil || err2 != nil || len(coinbase) != 20 {
 		return failed, "lecture de env"
 	}
+	env.GasLimit = env.GasAvailable
 	env.Coinbase = state.Address(coinbase)
 	env.Number, _ = strconv.ParseUint(tc.Env.Number, 0, 64)
 	env.Timestamp, _ = strconv.ParseUint(tc.Env.Time, 0, 64)

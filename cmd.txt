@@ -1,0 +1,2 @@
+go run ./cmd/statetest ../eest/fixtures/state_tests/for_osaka
+go run ./cmd/blocktest ../eebt/fixtures/blockchain_tests/for_osaka

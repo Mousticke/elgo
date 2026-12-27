@@ -19,6 +19,7 @@ type Env struct {
 	BaseFee      *big.Int
 	Coinbase     state.Address
 	GasAvailable uint64 // gas restant dans le bloc
+	GasLimit     uint64 // limite du bloc (opcode GASLIMIT)
 
 	Number        uint64
 	Timestamp     uint64

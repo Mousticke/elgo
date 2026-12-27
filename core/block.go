@@ -12,7 +12,7 @@ const blobUpdateFraction = 5007716
 func blockContext(env Env) *evm.Block {
 	b := &evm.Block{
 		Coinbase: env.Coinbase, Number: env.Number, Timestamp: env.Timestamp,
-		GasLimit: env.GasAvailable, Random: env.Random, Hash: env.BlockHash,
+		GasLimit: env.GasLimit, Random: env.Random, Hash: env.BlockHash,
 	}
 	b.ChainID.SetFromBig(env.ChainID)
 	b.BaseFee.SetFromBig(env.BaseFee)
