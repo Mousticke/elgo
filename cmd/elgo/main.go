@@ -13,12 +13,15 @@ import (
 	"math/big"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"elgo/chain"
+	"elgo/diskdb"
 	"elgo/engine"
 	"elgo/genesis"
+	"elgo/state"
 	"elgo/store"
 )
 
@@ -79,18 +82,33 @@ func run(path string) error {
 	if err != nil || len(secret) != 32 {
 		return errors.New("le secret doit faire 32 octets en hexadécimal")
 	}
-	c, err := chain.New(file.Config.ChainID, header, s)
+	// Sans -datadir, tout reste dans la map. Sinon l'état va dans la base.
+	var backend state.Backend = s
+	var blocks *store.Store
+	var db *diskdb.DB
+	if *datadir != "" {
+		if blocks, err = store.Open(*datadir); err != nil {
+			return err
+		}
+		defer blocks.Close()
+		if db, err = diskdb.Open(filepath.Join(*datadir, "state.db")); err != nil {
+			return err
+		}
+		defer db.Close()
+		if backend, err = state.Import(db, s); err != nil {
+			return err
+		}
+		if err := db.Flush(root); err != nil {
+			return err
+		}
+	}
+	c, err := chain.New(file.Config.ChainID, header, backend)
 	if err != nil {
 		return err
 	}
 
 	if *datadir != "" {
-		db, err := store.Open(*datadir)
-		if err != nil {
-			return err
-		}
-		defer db.Close()
-		if err := c.Restore(db); err != nil {
+		if err := c.Restore(blocks, db); err != nil {
 			return err
 		}
 		log.Printf("chaîne reprise au bloc %d", c.Header(c.Head).Number)

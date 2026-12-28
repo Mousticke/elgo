@@ -2,9 +2,11 @@ package chain
 
 import (
 	"math/big"
+	"path/filepath"
 	"testing"
 
 	"elgo/block"
+	"elgo/diskdb"
 	"elgo/state"
 	"elgo/store"
 )
@@ -18,12 +20,17 @@ func TestGenesisMismatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		st, err := store.Open(dir)
+		blocks, err := store.Open(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer st.Close()
-		return c.Restore(st)
+		defer blocks.Close()
+		db, err := diskdb.Open(filepath.Join(dir, "state.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		return c.Restore(blocks, db)
 	}
 	if err := open(1); err != nil {
 		t.Fatal(err)

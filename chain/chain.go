@@ -27,6 +27,7 @@ type Chain struct {
 	Head  crypto.Hash
 	nodes map[crypto.Hash]node
 	store *store.Store // nil : tout reste en mémoire
+	db    Database
 }
 
 // New démarre une chaîne à partir de son bloc 0.
@@ -68,10 +69,8 @@ func (c *Chain) Insert(b *block.Block, size int) error {
 		return err
 	}
 	// Sur disque d'abord : on n'annonce "valide" que ce qui est enregistré.
-	if c.store != nil {
-		if err := c.store.Append(b.Encode()); err != nil {
-			return fmt.Errorf("%w : %v", ErrStorage, err)
-		}
+	if s, err = c.save(b, s); err != nil {
+		return err
 	}
 	c.nodes[hash] = node{b.Header, s, b}
 	return nil
