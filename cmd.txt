@@ -27,3 +27,9 @@ docker compose -f devnet/docker-compose.yml up --build -d
 go run ./cmd/devtx
 docker compose -f devnet/docker-compose.yml restart elgo
 docker compose -f devnet/docker-compose.yml logs elgo
+
+
+docker run --rm --name reth -p 127.0.0.1:30303:30303 -v "${PWD}/devnet:/devnet:ro" ghcr.io/paradigmxyz/reth:v2.12.1 node --chain /devnet/genesis.json --disable-discovery --nat none
+
+docker logs reth 2>&1 | Select-String "enode://"
+go run ./cmd/rlpxping "enode://<la_clé>@127.0.0.1:30303"
