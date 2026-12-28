@@ -70,7 +70,11 @@ func (a *API) importBlock(raw []byte) error {
 	if err := a.chain.Insert(b, len(raw)); err != nil {
 		return err
 	}
-	return a.chain.SetHead(b.Header.Hash())
+	if err := a.chain.SetHead(b.Header.Hash()); err != nil {
+		return err
+	}
+	a.pool.Prune(a.chain.State(a.chain.Head))
+	return nil
 }
 
 // Sync suit la chaîne d'un pair jusqu'à la première erreur.
@@ -78,7 +82,7 @@ func (a *API) importBlock(raw []byte) error {
 // Sans client de consensus, nous FAISONS CONFIANCE au pair sur le choix de la
 // branche. Chaque bloc est en revanche entièrement revérifié.
 func (a *API) Sync(enode string) error {
-	peer, err := eth.Connect(enode, a.Local())
+	peer, err := eth.Connect(enode, a)
 	if err != nil {
 		return err
 	}

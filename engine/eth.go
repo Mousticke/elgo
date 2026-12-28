@@ -115,7 +115,7 @@ func (a *API) eth(method string, params []json.RawMessage) (any, *Error) {
 		if !param(params, 0, &raw) {
 			return nil, badParams
 		}
-		hash, err := a.pool.Add(raw, a.chain.State(a.chain.Head), a.chain.ID)
+		hash, err := a.addTx(raw)
 		if err != nil {
 			return nil, &Error{Code: -32000, Message: err.Error()}
 		}

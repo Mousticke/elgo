@@ -27,6 +27,10 @@ type Provider interface {
 	Header(number uint64) (encoded []byte, ok bool) // branche principale
 	Number(hash crypto.Hash) (number uint64, ok bool)
 	Body(hash crypto.Hash) (encoded []byte, ok bool)
+
+	AddTx(raw []byte)
+	Tx(hash crypto.Hash) (raw []byte, ok bool)
+	Join(push func([][]byte)) (leave func())
 }
 
 // Serve accepte des pairs jusqu'à la fermeture du listener.
@@ -78,6 +82,7 @@ func servePeer(tcp net.Conn, key *secp256k1.PrivateKey, chain Provider) error {
 		return err
 	}
 	log.Printf("pair connecté : %s", hello.Items[1].Data)
+	defer join(conn, chain)()
 
 	for {
 		tcp.SetDeadline(time.Now().Add(idleTimeout))
@@ -92,6 +97,8 @@ func servePeer(tcp net.Conn, key *secp256k1.PrivateKey, chain Provider) error {
 			err = conn.Write(pongMsg, rlp.EncodeList())
 		case getHeadersMsg, getBodiesMsg, getPooledMsg:
 			err = answer(conn, chain, code, payload)
+		case transactionsMsg, newHashesMsg, pooledMsg:
+			err = gossip(conn, chain, code, payload)
 		}
 		if err != nil {
 			return err
@@ -107,6 +114,15 @@ func answer(conn *rlpx.Conn, chain Provider, code uint64, payload []byte) error 
 	}
 	var results [][]byte
 	switch code {
+	case getPooledMsg:
+		for _, h := range item.Items[1].Items {
+			if len(h.Data) != 32 || len(results) == txBatch {
+				break
+			}
+			if raw, ok := chain.Tx(crypto.Hash(h.Data)); ok {
+				results = append(results, encodeTx(raw))
+			}
+		}
 	case getHeadersMsg:
 		if results, err = headers(chain, item.Items[1].Items); err != nil {
 			return err

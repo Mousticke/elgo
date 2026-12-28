@@ -7,6 +7,7 @@ import (
 	"hash"
 	"io"
 	"net"
+	"sync"
 
 	"elgo/rlp"
 
@@ -23,7 +24,8 @@ type Conn struct {
 	enc, dec        cipher.Stream
 	macBlock        cipher.Block
 	egress, ingress hash.Hash
-	Compress        bool // snappy, à activer après le message Hello
+	Compress        bool       // snappy, à activer après le message Hello
+	writing         sync.Mutex // un seul envoi à la fois
 }
 
 // mac fait avancer l'empreinte avec seed chiffré, et renvoie 16 octets.
@@ -41,6 +43,8 @@ func padded(n int) int { return (n + 15) / 16 * 16 }
 
 // Write envoie un message : son code puis son contenu.
 func (c *Conn) Write(code uint64, payload []byte) error {
+	c.writing.Lock()
+	defer c.writing.Unlock()
 	if len(payload) > maxMessage {
 		return errors.New("rlpx: message trop gros")
 	}

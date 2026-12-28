@@ -60,6 +60,16 @@ func (p *Pool) Add(raw []byte, s state.Backend, chainID *big.Int) (crypto.Hash, 
 	return t.Hash, nil
 }
 
+// Get renvoie une transaction en attente.
+func (p *Pool) Get(hash crypto.Hash) ([]byte, bool) {
+	for _, e := range p.entries {
+		if e.hash == hash {
+			return e.raw, true
+		}
+	}
+	return nil, false
+}
+
 // Pending renvoie les transactions triées pour que les nonces se suivent.
 func (p *Pool) Pending() [][]byte {
 	type item struct {

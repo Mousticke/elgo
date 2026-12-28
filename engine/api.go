@@ -32,9 +32,13 @@ type API struct {
 	chain    *chain.Chain
 	pool     txpool.Pool
 	payloads map[string]any // blocs construits, par identifiant
+
+	subscribers map[chan [][]byte]bool // pairs à qui diffuser
 }
 
-func New(c *chain.Chain) *API { return &API{chain: c, payloads: map[string]any{}} }
+func New(c *chain.Chain) *API {
+	return &API{chain: c, payloads: map[string]any{}, subscribers: map[chan [][]byte]bool{}}
+}
 
 var methods = []string{"engine_newPayloadV4", "engine_forkchoiceUpdatedV3", "engine_getPayloadV5", "engine_getClientVersionV1"}
 

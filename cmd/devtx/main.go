@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"math/big"
@@ -21,8 +22,9 @@ import (
 	"github.com/decred/dcrd/dcrec/secp256k1/v4/ecdsa"
 )
 
+var url = "http://127.0.0.1:8545"
+
 const (
-	url    = "http://127.0.0.1:8545"
 	sender = "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf" // clé privée 1
 	target = "0x00000000000000000000000000000000000000aa"
 )
@@ -66,6 +68,8 @@ func quantity(method string, params ...any) *big.Int {
 }
 
 func main() {
+	flag.StringVar(&url, "rpc", url, "nœud à qui envoyer")
+	flag.Parse()
 	chainID := quantity("eth_chainId")
 	nonce := quantity("eth_getTransactionCount", sender, "latest")
 	to, _ := hex.DecodeString(target[2:])

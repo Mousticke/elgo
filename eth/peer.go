@@ -50,12 +50,19 @@ type Peer struct {
 	tcp     net.Conn
 	conn    *rlpx.Conn
 	request uint64 // numéro de la dernière requête
+	chain   Provider
+	leave   func()
 }
 
-func (p *Peer) Close() error { return p.tcp.Close() }
+func (p *Peer) Close() error {
+	if p.leave != nil {
+		p.leave()
+	}
+	return p.tcp.Close()
+}
 
 // Connect appelle un enode, puis échange Hello et Status.
-func Connect(enode string, local Local) (*Peer, error) {
+func Connect(enode string, chain Provider) (*Peer, error) {
 	u, err := url.Parse(enode)
 	if err != nil || u.User == nil {
 		return nil, errors.New("eth: enode invalide")
@@ -72,11 +79,12 @@ func Connect(enode string, local Local) (*Peer, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Peer{tcp: tcp}
-	if err := p.handshake(key, remote, local); err != nil {
+	p := &Peer{tcp: tcp, chain: chain}
+	if err := p.handshake(key, remote, chain.Local()); err != nil {
 		tcp.Close()
 		return nil, err
 	}
+	p.leave = join(p.conn, chain)
 	return p, nil
 }
 
@@ -138,6 +146,12 @@ func (p *Peer) expect(want uint64) (rlp.Item, error) {
 			return rlp.Item{}, err
 		}
 		switch code {
+		case transactionsMsg, newHashesMsg, pooledMsg:
+			if p.chain != nil && p.leave != nil {
+				if err := gossip(p.conn, p.chain, code, payload); err != nil {
+					return rlp.Item{}, err
+				}
+			}
 		case want:
 			item, _, err := rlp.DecodeFirst(payload)
 			if err != nil || !item.IsList {
