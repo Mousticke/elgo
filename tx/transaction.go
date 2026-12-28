@@ -31,11 +31,15 @@ type Transaction struct {
 	Hash        crypto.Hash // identifiant de la transaction
 	signingHash crypto.Hash // ce qui a été signé
 	r, s        *big.Int
+	from        *[20]byte // transaction fictive (simulation)
 	yParity     byte
 }
 
 // Sender recalcule l'adresse de l'expéditeur.
 func (t *Transaction) Sender() ([20]byte, error) {
+	if t.from != nil {
+		return *t.from, nil
+	}
 	return crypto.RecoverAddress(t.signingHash, t.r, t.s, t.yParity)
 }
 

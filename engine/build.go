@@ -21,7 +21,7 @@ type attributes struct {
 
 // build construit un bloc et le garde sous un identifiant.
 func (a *API) build(head crypto.Hash, raw json.RawMessage) (data, *Error) {
-	bad := &Error{-38003, "attributs de bloc invalides"}
+	bad := &Error{Code: -38003, Message: "attributs de bloc invalides"}
 	var attr attributes
 	parent := a.chain.Header(head)
 	if json.Unmarshal(raw, &attr) != nil || len(attr.Random) != 32 || len(attr.FeeRecipient) != 20 ||
@@ -43,7 +43,7 @@ func (a *API) build(head crypto.Hash, raw json.RawMessage) (data, *Error) {
 	b, requests, err := a.chain.Build(head, p, a.pool.Pending())
 	if err != nil {
 		log.Print("construction impossible : ", err)
-		return nil, &Error{-32603, err.Error()}
+		return nil, &Error{Code: -32603, Message: err.Error()}
 	}
 	hash := b.Header.Hash()
 	id := data(hash[:8])

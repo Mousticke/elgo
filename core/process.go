@@ -21,6 +21,7 @@ type execution struct {
 	included         [][]byte // transactions retenues
 	gasUsed, blobGas uint64
 	receipts         [][]byte
+	results          []*Result
 	bloom            block.Bloom
 	requests         [3][]byte
 }
@@ -63,6 +64,7 @@ func execute(s state.Backend, env Env, parentHash, beaconRoot crypto.Hash,
 		}
 		size += len(raw)
 		x.included = append(x.included, raw)
+		x.results = append(x.results, res)
 		x.blobGas += blobs
 		x.gasUsed += res.GasUsed
 		receipt, logsBloom := block.Receipt(t.Type, res.Success, x.gasUsed, res.Logs)

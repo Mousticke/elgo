@@ -17,6 +17,7 @@ import (
 type Error struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 type status struct {
@@ -54,12 +55,12 @@ func (a *API) Call(method string, params []json.RawMessage) (any, *Error) {
 	case "engine_getPayloadV5":
 		var id data
 		if len(params) != 1 || json.Unmarshal(params[0], &id) != nil {
-			return nil, &Error{-32602, errParams.Error()}
+			return nil, &Error{Code: -32602, Message: errParams.Error()}
 		}
 		if p, ok := a.payloads[hex.EncodeToString(id)]; ok {
 			return p, nil
 		}
-		return nil, &Error{-38001, "bloc inconnu"}
+		return nil, &Error{Code: -38001, Message: "bloc inconnu"}
 	}
 	return a.eth(method, params)
 }
@@ -75,7 +76,7 @@ func invalid(latest *crypto.Hash, err error) status {
 }
 
 func (a *API) newPayload(params []json.RawMessage) (any, *Error) {
-	bad := &Error{-32602, errParams.Error()}
+	bad := &Error{Code: -32602, Message: errParams.Error()}
 	var p Payload
 	var blobHashes, requests []data
 	var root data
@@ -103,7 +104,7 @@ func (a *API) newPayload(params []json.RawMessage) (any, *Error) {
 	parent := b.Header.ParentHash
 	switch {
 	case errors.Is(err, chain.ErrStorage):
-		return nil, &Error{-32603, err.Error()}
+		return nil, &Error{Code: -32603, Message: err.Error()}
 	case errors.Is(err, chain.ErrUnknownParent):
 		return status{Status: "SYNCING"}, nil
 	case err != nil:
@@ -125,7 +126,7 @@ func (a *API) forkchoice(params []json.RawMessage) (any, *Error) {
 	}
 	if len(params) < 1 || json.Unmarshal(params[0], &f) != nil ||
 		len(f.Head) != 32 || len(f.Safe) != 32 || len(f.Finalized) != 32 {
-		return nil, &Error{-32602, errParams.Error()}
+		return nil, &Error{Code: -32602, Message: errParams.Error()}
 	}
 	result := map[string]any{"payloadId": nil}
 	head := crypto.Hash(f.Head)
@@ -135,11 +136,11 @@ func (a *API) forkchoice(params []json.RawMessage) (any, *Error) {
 	}
 	for _, d := range []data{f.Safe, f.Finalized} {
 		if h := crypto.Hash(d); h != (crypto.Hash{}) && a.chain.Header(h) == nil {
-			return nil, &Error{-38002, "état de forkchoice invalide"}
+			return nil, &Error{Code: -38002, Message: "état de forkchoice invalide"}
 		}
 	}
 	if err := a.chain.SetHead(head); err != nil {
-		return nil, &Error{-32603, err.Error()}
+		return nil, &Error{Code: -32603, Message: err.Error()}
 	}
 	a.pool.Prune(a.chain.State(head))
 	if len(params) > 1 && string(params[1]) != "null" {

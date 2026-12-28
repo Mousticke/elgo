@@ -33,6 +33,7 @@ type Result struct {
 	Success bool
 	GasUsed uint64
 	Logs    []state.Log
+	Output  []byte // valeur de retour, ou motif du REVERT
 }
 
 var (
@@ -203,5 +204,5 @@ func Apply(s state.Backend, t *tx.Transaction, env Env) (*Result, error) {
 	db.DeleteIfEmpty(to)
 	db.DeleteIfEmpty(env.Coinbase)
 
-	return &Result{Success: runErr == nil, GasUsed: used, Logs: db.Logs}, nil
+	return &Result{Success: runErr == nil, GasUsed: used, Logs: db.Logs, Output: frame.Output}, nil
 }
