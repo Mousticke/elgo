@@ -60,7 +60,7 @@ func applyAuthorizations(db *state.DB, t *tx.Transaction, chainID *big.Int) {
 		if (len(code) != 0 && !evm.IsDelegation(code)) || db.Nonce(authority) != auth.Nonce {
 			continue
 		}
-		if a := db.Accounts[authority]; a != nil && !a.Empty() {
+		if a := db.Account(authority); a != nil && !a.Empty() {
 			db.AddRefund(authRefund)
 		}
 		var indicator []byte // adresse nulle : on retire la délégation

@@ -99,7 +99,7 @@ func (f *Frame) call(op byte) error {
 	cost := f.accessCost(target)
 	if !value.IsZero() {
 		cost += valueCost
-		if a := f.State.Accounts[target]; op == CALL && (a == nil || a.Empty()) {
+		if a := f.State.Account(target); op == CALL && (a == nil || a.Empty()) {
 			cost += newAccount
 		}
 	}

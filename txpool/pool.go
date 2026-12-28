@@ -42,7 +42,7 @@ func (p *Pool) Add(raw []byte, s state.State, chainID *big.Int) (crypto.Hash, er
 	if err != nil {
 		return crypto.Hash{}, err
 	}
-	account := s[state.Address(from)]
+	account := s.Account(state.Address(from))
 	cost := new(big.Int).SetUint64(t.Gas)
 	cost.Mul(cost, t.MaxFee).Add(cost, t.Value)
 	if account == nil || account.Balance == nil || account.Balance.Cmp(cost) < 0 {
@@ -109,7 +109,7 @@ func (p *Pool) Prune(s state.State) {
 		if err != nil {
 			continue
 		}
-		if a := s[state.Address(from)]; a == nil || t.Nonce >= a.Nonce {
+		if a := s.Account(state.Address(from)); a == nil || t.Nonce >= a.Nonce {
 			kept = append(kept, e)
 		}
 	}

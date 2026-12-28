@@ -67,7 +67,7 @@ func (f *Frame) extcodehash() error {
 		return err
 	}
 	var v uint256.Int
-	if a := f.State.Accounts[addr]; a != nil && !a.Empty() {
+	if a := f.State.Account(addr); a != nil && !a.Empty() {
 		h := crypto.Keccak256(a.Code)
 		v.SetBytes(h[:])
 	}
@@ -130,7 +130,7 @@ func (f *Frame) selfdestruct() error {
 		cost += coldAccount
 	}
 	balance := f.State.Balance(f.Address)
-	if a := f.State.Accounts[to]; balance.Sign() > 0 && (a == nil || a.Empty()) {
+	if a := f.State.Account(to); balance.Sign() > 0 && (a == nil || a.Empty()) {
 		cost += newAccount
 	}
 	if err := f.useGas(cost); err != nil {

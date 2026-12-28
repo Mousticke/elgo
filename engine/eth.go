@@ -25,7 +25,7 @@ func (a *API) eth(method string, params []json.RawMessage) (any, *Error) {
 			(len(params) > 1 && string(params[1]) != `"latest"`) {
 			return nil, &Error{-32602, "attendu : adresse et \"latest\""}
 		}
-		account := head[state.Address(addr)]
+		account := head.Account(state.Address(addr))
 		if method == "eth_getTransactionCount" {
 			var n uint64
 			if account != nil {

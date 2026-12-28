@@ -67,7 +67,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 	}
 
 	var nonce uint64
-	if a := s[sender]; a != nil {
+	if a := s.Account(sender); a != nil {
 		if len(a.Code) != 0 && !evm.IsDelegation(a.Code) {
 			return nil, invalid("l'expéditeur a du code")
 		}
@@ -108,7 +108,7 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		price.Set(t.MaxFee)
 	}
 	db.AddBalance(sender, new(big.Int).Neg(new(big.Int).Mul(gasLimit, price)))
-	s[sender].Nonce++ // s[sender] existe : il avait de quoi payer
+	db.SetNonce(sender, nonce+1)
 	// Le gas des blobs est détruit, jamais remboursé.
 	blobFee := new(big.Int).Mul(blobGas, blobBaseFee(env.ExcessBlobGas))
 	db.AddBalance(sender, blobFee.Neg(blobFee))
@@ -181,7 +181,6 @@ func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
 		// Peut-être une instruction que nous n'avons pas encore écrite :
 		// mieux vaut s'arrêter que produire une racine fausse.
 		db.Revert(0)
-		s[sender].Nonce--
 		return nil, fmt.Errorf("%w : %v", ErrUnsupported, runErr)
 	}
 	if runErr != nil {
