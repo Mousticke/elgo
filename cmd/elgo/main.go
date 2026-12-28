@@ -30,6 +30,7 @@ var (
 	address = flag.String("authrpc", "127.0.0.1:8551", "adresse d'écoute de l'Engine API")
 	rpc     = flag.String("rpc", "127.0.0.1:8545", "adresse du JSON-RPC public")
 	datadir = flag.String("datadir", "", "dossier de données (vide : en mémoire)")
+	peer    = flag.String("peer", "", "enode à suivre, à la place d'un client de consensus")
 )
 
 func main() {
@@ -59,7 +60,7 @@ func run(path string) error {
 	}
 	fmt.Printf("%d comptes\nracine d'état : 0x%x\n", len(s), root)
 	fmt.Printf("hash du bloc 0 : 0x%x\n", header.Hash())
-	if *jwtPath == "" {
+	if *jwtPath == "" && *peer == "" {
 		return nil
 	}
 
@@ -74,13 +75,19 @@ func run(path string) error {
 	if file.Config.ChainID == nil {
 		return errors.New("chainId absent")
 	}
-	text, err := os.ReadFile(*jwtPath)
+	var secret []byte
+	var text []byte
+	if *peer == "" {
+		text, err = os.ReadFile(*jwtPath)
+	}
 	if err != nil {
 		return err
 	}
-	secret, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(text)), "0x"))
-	if err != nil || len(secret) != 32 {
-		return errors.New("le secret doit faire 32 octets en hexadécimal")
+	if *peer == "" {
+		secret, err = hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(text)), "0x"))
+		if err != nil || len(secret) != 32 {
+			return errors.New("le secret doit faire 32 octets en hexadécimal")
+		}
 	}
 	// Sans -datadir, tout reste dans la map. Sinon l'état va dans la base.
 	var backend state.Backend = s
@@ -117,6 +124,11 @@ func run(path string) error {
 	public := &http.Server{Addr: *rpc, Handler: api.PublicHandler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { log.Fatal(public.ListenAndServe()) }()
 
+	if *peer != "" {
+		// Pas d'Engine API : la chaîne vient du pair.
+		log.Printf("JSON-RPC sur http://%s", *rpc)
+		return api.Sync(*peer)
+	}
 	log.Printf("Engine API sur http://%s, JSON-RPC sur http://%s", *address, *rpc)
 	server := &http.Server{
 		Addr: *address, Handler: api.Handler(secret),

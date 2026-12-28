@@ -28,8 +28,13 @@ go run ./cmd/devtx
 docker compose -f devnet/docker-compose.yml restart elgo
 docker compose -f devnet/docker-compose.yml logs elgo
 
-
+#1
 docker run --rm --name reth -p 127.0.0.1:30303:30303 -v "${PWD}/devnet:/devnet:ro" ghcr.io/paradigmxyz/reth:v2.12.1 node --chain /devnet/genesis.json --disable-discovery --nat none
-
 docker logs reth 2>&1 | Select-String "enode://"
 go run ./cmd/rlpxping "enode://<la_clé>@127.0.0.1:30303"
+
+#2
+docker run --rm --name reth -p 127.0.0.1:30303:30303 -p 127.0.0.1:8545:8545 -v "${PWD}/devnet:/devnet:ro" ghcr.io/paradigmxyz/reth:v2.12.1 node --chain /devnet/genesis.json --dev --dev.block-time 1s --disable-discovery --nat none --http --http.addr 0.0.0.0
+docker logs reth 2>&1 | Select-String "enode://"
+go run ./cmd/elgo -datadir data-sync -rpc 127.0.0.1:8546 -peer "enode://<clé>@127.0.0.1:30303" devnet/genesis.json
+go run ./cmd/devtx
