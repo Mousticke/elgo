@@ -95,7 +95,20 @@ func Dial(conn net.Conn, key *secp256k1.PrivateKey, remote []byte) (*Conn, error
 
 	// Les deux côtés calculent les mêmes secrets sans jamais les transmettre.
 	ephemeral := secp256k1.GenerateSharedSecret(eph, theirEph)
-	h := crypto.Keccak256(theirNonce, nonce)
+	return newConn(conn, ephemeral, secrets{
+		initiatorNonce: nonce, receiverNonce: theirNonce, auth: auth, ack: ack,
+	}, true)
+}
+
+// secrets regroupe ce qui a été échangé pendant la poignée de main.
+type secrets struct {
+	initiatorNonce, receiverNonce []byte
+	auth, ack                     []byte // les messages tels qu'envoyés
+}
+
+// newConn dérive les clés. Les deux côtés diffèrent seulement par les MAC.
+func newConn(conn net.Conn, ephemeral []byte, x secrets, initiator bool) (*Conn, error) {
+	h := crypto.Keccak256(x.receiverNonce, x.initiatorNonce)
 	shared := crypto.Keccak256(ephemeral, h[:])
 	aesSecret := crypto.Keccak256(ephemeral, shared[:])
 	macSecret := crypto.Keccak256(ephemeral, aesSecret[:])
@@ -114,9 +127,13 @@ func Dial(conn net.Conn, key *secp256k1.PrivateKey, remote []byte) (*Conn, error
 		enc: cipher.NewCTR(frames, iv), dec: cipher.NewCTR(frames, iv),
 		egress: sha3.NewLegacyKeccak256(), ingress: sha3.NewLegacyKeccak256(),
 	}
-	c.egress.Write(xor(macSecret[:], theirNonce))
-	c.egress.Write(auth)
-	c.ingress.Write(xor(macSecret[:], nonce))
-	c.ingress.Write(ack)
+	fromInitiator, fromReceiver := c.egress, c.ingress
+	if !initiator {
+		fromInitiator, fromReceiver = c.ingress, c.egress
+	}
+	fromInitiator.Write(xor(macSecret[:], x.receiverNonce))
+	fromInitiator.Write(x.auth)
+	fromReceiver.Write(xor(macSecret[:], x.initiatorNonce))
+	fromReceiver.Write(x.ack)
 	return c, nil
 }

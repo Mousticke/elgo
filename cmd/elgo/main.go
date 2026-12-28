@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,9 +21,12 @@ import (
 	"elgo/chain"
 	"elgo/diskdb"
 	"elgo/engine"
+	"elgo/eth"
 	"elgo/genesis"
 	"elgo/state"
 	"elgo/store"
+
+	"github.com/decred/dcrd/dcrec/secp256k1/v4"
 )
 
 var (
@@ -31,6 +35,7 @@ var (
 	rpc     = flag.String("rpc", "127.0.0.1:8545", "adresse du JSON-RPC public")
 	datadir = flag.String("datadir", "", "dossier de données (vide : en mémoire)")
 	peer    = flag.String("peer", "", "enode à suivre, à la place d'un client de consensus")
+	listen  = flag.String("listen", "", "adresse pour accepter des pairs, ex. 127.0.0.1:30304")
 )
 
 func main() {
@@ -124,10 +129,18 @@ func run(path string) error {
 	public := &http.Server{Addr: *rpc, Handler: api.PublicHandler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { log.Fatal(public.ListenAndServe()) }()
 
+	if *listen != "" {
+		if err := serve(api, blocks); err != nil {
+			return err
+		}
+	}
 	if *peer != "" {
 		// Pas d'Engine API : la chaîne vient du pair.
 		log.Printf("JSON-RPC sur http://%s", *rpc)
-		return api.Sync(*peer)
+		for { // le pair peut redémarrer : on le rappelle
+			log.Print("synchronisation interrompue : ", api.Sync(*peer))
+			time.Sleep(5 * time.Second)
+		}
 	}
 	log.Printf("Engine API sur http://%s, JSON-RPC sur http://%s", *address, *rpc)
 	server := &http.Server{
@@ -135,4 +148,37 @@ func run(path string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	return server.ListenAndServe()
+}
+
+// serve accepte des pairs en arrière-plan et affiche notre adresse.
+func serve(api *engine.API, datadir *store.Store) error {
+	key, err := nodeKey(datadir)
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return err
+	}
+	log.Printf("enode://%x@%s", key.PubKey().SerializeUncompressed()[1:], listener.Addr())
+	go func() { log.Print(eth.Serve(listener, key, api)) }()
+	return nil
+}
+
+// nodeKey est l'identité réseau du nœud, conservée d'un démarrage à l'autre.
+func nodeKey(datadir *store.Store) (*secp256k1.PrivateKey, error) {
+	if datadir != nil {
+		saved, err := datadir.Get("nodekey")
+		if err != nil {
+			return nil, err
+		}
+		if len(saved) == 32 {
+			return secp256k1.PrivKeyFromBytes(saved), nil
+		}
+	}
+	key, err := secp256k1.GeneratePrivateKey()
+	if err == nil && datadir != nil {
+		err = datadir.Put("nodekey", key.Serialize())
+	}
+	return key, err
 }

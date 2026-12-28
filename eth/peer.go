@@ -85,11 +85,7 @@ func (p *Peer) handshake(key *secp256k1.PrivateKey, remote []byte, local Local) 
 	if p.conn, err = rlpx.Dial(p.tcp, key, remote); err != nil {
 		return err
 	}
-	str, num := rlp.EncodeBytes, rlp.EncodeUint
-	hello := rlp.EncodeList(num(5), str([]byte("elgo/0.1.0")),
-		rlp.EncodeList(rlp.EncodeList(str([]byte("eth")), num(protocolVersion))),
-		num(0), str(key.PubKey().SerializeUncompressed()[1:]))
-	if err := p.conn.Write(helloMsg, hello); err != nil {
+	if err := p.sendHello(key); err != nil {
 		return err
 	}
 	item, err := p.expect(helloMsg)
@@ -101,7 +97,19 @@ func (p *Peer) handshake(key *secp256k1.PrivateKey, remote []byte, local Local) 
 	}
 	p.Name = string(item.Items[1].Data)
 	p.conn.Compress = true
+	return p.exchangeStatus(local)
+}
 
+func (p *Peer) sendHello(key *secp256k1.PrivateKey) error {
+	str, num := rlp.EncodeBytes, rlp.EncodeUint
+	return p.conn.Write(helloMsg, rlp.EncodeList(num(5), str([]byte("elgo/0.1.0")),
+		rlp.EncodeList(rlp.EncodeList(str([]byte("eth")), num(protocolVersion))),
+		num(0), str(key.PubKey().SerializeUncompressed()[1:])))
+}
+
+// exchangeStatus envoie notre statut et vérifie celui du pair.
+func (p *Peer) exchangeStatus(local Local) error {
+	str, num := rlp.EncodeBytes, rlp.EncodeUint
 	// Le "fork ID" résume les règles. Tous nos forks étant actifs dès le
 	// genesis, c'est le CRC32 de son hash, sans fork à venir.
 	forkHash := binary.BigEndian.AppendUint32(nil, crc32.ChecksumIEEE(local.Genesis[:]))

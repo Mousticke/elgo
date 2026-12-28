@@ -38,3 +38,12 @@ docker run --rm --name reth -p 127.0.0.1:30303:30303 -p 127.0.0.1:8545:8545 -v "
 docker logs reth 2>&1 | Select-String "enode://"
 go run ./cmd/elgo -datadir data-sync -rpc 127.0.0.1:8546 -peer "enode://<clé>@127.0.0.1:30303" devnet/genesis.json
 go run ./cmd/devtx
+
+#3
+go run ./cmd/elgo -datadir data-a -rpc 127.0.0.1:8546 -listen 127.0.0.1:30304 -peer "enode://<reth>@127.0.0.1:30303" devnet/genesis.json
+go run ./cmd/elgo -datadir data-b -rpc 127.0.0.1:8547 -peer "enode://<elgo-a>@127.0.0.1:30304" devnet/genesis.json
+
+#4
+docker run --rm --name reth -p 127.0.0.1:30303:30303 -v "${PWD}/devnet:/devnet:ro" ghcr.io/paradigmxyz/reth:v2.12.1 node --chain /devnet/genesis.json --disable-discovery --nat none
+go run ./cmd/elgo -datadir data-a -rpc 127.0.0.1:8546 -listen 127.0.0.1:30304 -peer "enode://7ecdb8590a811796ae3c36126d23fed9cc4e520602d3f6c27a9067610f2c78abbfe7a69eb71d1d69cea04935e93bbaa1266d9134caf95b6d94da7cbf1170bf94@127.0.0.1:30303" devnet/genesis.json
+go run ./cmd/elgo -datadir data-b -rpc 127.0.0.1:8547 -peer "enode://f2db4e7b6ea90c6ff266e728c74e459bf8b66f3324bbfe73ac63b3e8df1aa0a531627d5ac5baafbe11e0b03fc843e6475387addd9b27f09080387bd2194ddbb7@127.0.0.1:30304" devnet/genesis.json
