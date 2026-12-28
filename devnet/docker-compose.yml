@@ -1,0 +1,69 @@
+# Réseau local : elgo + Prysm 7.0.0 (64 validateurs de test).
+# La chaîne est en mémoire : toujours "docker compose down -v" avant de relancer.
+name: elgo-devnet
+
+services:
+  jwt:
+    image: alpine:3.20
+    command: sh -c "head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /shared/jwt.hex"
+    volumes: [shared:/shared]
+
+  genesis:
+    image: gcr.io/offchainlabs/prysm/cmd/prysmctl:v7.0.0
+    command:
+      - testnet
+      - generate-genesis
+      - --fork=fulu
+      - --num-validators=64
+      - --genesis-time-delay=30
+      - --chain-config-file=/config/config.yml
+      - --geth-genesis-json-in=/config/genesis.json
+      - --geth-genesis-json-out=/shared/el.json
+      - --output-ssz=/shared/genesis.ssz
+    volumes: [".:/config:ro", "shared:/shared"]
+
+  elgo:
+    build: ..
+    command: ["-jwt", "/shared/jwt.hex", "-authrpc", "0.0.0.0:8551", "-rpc", "0.0.0.0:8545", "/shared/el.json"]
+    ports: ["127.0.0.1:8545:8545"]
+    volumes: [shared:/shared]
+    depends_on:
+      jwt: { condition: service_completed_successfully }
+      genesis: { condition: service_completed_successfully }
+
+  beacon:
+    image: gcr.io/offchainlabs/prysm/beacon-chain:v7.0.0
+    command:
+      - --datadir=/data
+      - --genesis-state=/shared/genesis.ssz
+      - --chain-config-file=/config/config.yml
+      - --chain-id=32382
+      - --execution-endpoint=http://elgo:8551
+      - --jwt-secret=/shared/jwt.hex
+      - --min-sync-peers=0
+      - --minimum-peers-per-subnet=0
+      - --bootstrap-node=
+      - --no-discovery
+      - --contract-deployment-block=0
+      - --rpc-host=0.0.0.0
+      - --suggested-fee-recipient=0x00000000000000000000000000000000000000fe
+      - --accept-terms-of-use
+    volumes: [".:/config:ro", "shared:/shared"]
+    depends_on:
+      elgo: { condition: service_started }
+
+  validator:
+    image: gcr.io/offchainlabs/prysm/validator:v7.0.0
+    command:
+      - --datadir=/data
+      - --beacon-rpc-provider=beacon:4000
+      - --interop-num-validators=64
+      - --interop-start-index=0
+      - --chain-config-file=/config/config.yml
+      - --accept-terms-of-use
+    volumes: [".:/config:ro"]
+    depends_on:
+      beacon: { condition: service_started }
+
+volumes:
+  shared:

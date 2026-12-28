@@ -12,3 +12,9 @@ openssl rand -hex 32 > jwt.hex
 Or Powershell
 [System.BitConverter]::ToString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace("-","").ToLower() | Set-Content jwt.hex -NoNewline
 go run ./cmd/elgo -jwt jwt.hex hoodi.json
+
+
+Client with consensus in dev
+docker compose -f devnet/docker-compose.yml up --build
+go run ./cmd/devtx
+docker compose -f devnet/docker-compose.yml down -v
