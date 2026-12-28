@@ -9,7 +9,7 @@ type slotKey struct {
 
 // DB permet de modifier l'état pendant une transaction et d'annuler.
 type DB struct {
-	Accounts State
+	Accounts Backend
 	Refund   int64 // gas à rembourser à la fin de la transaction
 	Logs     []Log
 
@@ -23,7 +23,7 @@ type DB struct {
 }
 
 // NewDB prépare l'état pour UNE transaction.
-func NewDB(s State) *DB {
+func NewDB(s Backend) *DB {
 	return &DB{
 		Accounts:  s,
 		transient: map[slotKey]crypto.Hash{},
@@ -48,8 +48,8 @@ func (db *DB) Revert(snapshot int) {
 
 // GetState lit une case de stockage (zéro si elle n'existe pas).
 func (db *DB) GetState(addr Address, slot crypto.Hash) crypto.Hash {
-	if a := db.Accounts[addr]; a != nil {
-		return a.Storage[slot]
+	if a := db.Accounts.Account(addr); a != nil {
+		return a.slot(slot)
 	}
 	return crypto.Hash{}
 }
@@ -70,11 +70,11 @@ func (db *DB) SetState(addr Address, slot, value crypto.Hash) {
 		db.original[key] = old
 	}
 
-	a := db.Accounts[addr]
+	a := db.Accounts.Account(addr)
 	if a == nil {
 		a = &Account{}
-		db.Accounts[addr] = a
-		db.journal = append(db.journal, func() { delete(db.Accounts, addr) })
+		db.Accounts.set(addr, a)
+		db.journal = append(db.journal, func() { db.Accounts.remove(addr) })
 	}
 	if a.Storage == nil {
 		a.Storage = map[crypto.Hash]crypto.Hash{}

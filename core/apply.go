@@ -44,7 +44,7 @@ func invalid(reason string) error { return fmt.Errorf("%w : %s", ErrInvalidTx, r
 
 // Apply vérifie puis exécute une transaction.
 // En cas d'erreur, l'état n'est pas modifié.
-func Apply(s state.State, t *tx.Transaction, env Env) (*Result, error) {
+func Apply(s state.Backend, t *tx.Transaction, env Env) (*Result, error) {
 	// 1. Vérifications : rien n'est modifié ici.
 	from, err := t.Sender()
 	if err != nil {

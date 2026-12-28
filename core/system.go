@@ -33,7 +33,7 @@ var depositTopic = func() (h crypto.Hash) {
 }()
 
 // systemCall exécute un contrat système : sans signature ni frais.
-func systemCall(s state.State, to state.Address, input []byte, env Env) ([]byte, error) {
+func systemCall(s state.Backend, to state.Address, input []byte, env Env) ([]byte, error) {
 	db := state.NewDB(s)
 	frame := evm.Frame{
 		Code: db.Code(to), Input: input, Gas: 30_000_000,

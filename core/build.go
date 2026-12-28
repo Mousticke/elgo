@@ -22,7 +22,7 @@ type Proposal struct {
 
 // Build construit un bloc au-dessus de l'état s, sans le modifier.
 // Il renvoie aussi les demandes destinées au consensus.
-func Build(s state.State, parent *block.Header, p Proposal, txs [][]byte, chain Chain) (*block.Block, [3][]byte, error) {
+func Build(s state.Backend, parent *block.Header, p Proposal, txs [][]byte, chain Chain) (*block.Block, [3][]byte, error) {
 	h := &block.Header{
 		ParentHash: parent.Hash(), OmmersHash: crypto.Keccak256(rlp.EncodeList()),
 		Coinbase: p.FeeRecipient, Difficulty: new(big.Int), Number: parent.Number + 1,
@@ -31,7 +31,10 @@ func Build(s state.State, parent *block.Header, p Proposal, txs [][]byte, chain 
 		ExcessBlobGas: nextExcessBlobGas(parent), ParentBeaconRoot: p.BeaconRoot,
 	}
 	for {
-		w := s.Copy() // chaque essai repart de l'état du parent
+		w, err := s.Child() // chaque essai repart de l'état du parent
+		if err != nil {
+			return nil, [3][]byte{}, err
+		}
 		x, err := execute(w, envFor(h, chain), h.ParentHash, p.BeaconRoot, txs, p.Withdrawals, true)
 		if err != nil {
 			return nil, [3][]byte{}, err
@@ -43,6 +46,9 @@ func Build(s state.State, parent *block.Header, p Proposal, txs [][]byte, chain 
 		h.ReceiptsRoot, h.RequestsHash = block.ListRoot(x.receipts), &reqHash
 		h.TransactionsRoot, h.WithdrawalsRoot = b.TransactionsRoot(), b.WithdrawalsRoot()
 		h.StateRoot = w.Root()
+		if err := w.Err(); err != nil {
+			return nil, [3][]byte{}, err
+		}
 
 		// La taille exacte n'est connue qu'ici (EIP-7934).
 		if len(b.Encode()) <= maxBlockRLP || len(x.included) == 0 {

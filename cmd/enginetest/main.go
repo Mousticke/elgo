@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,6 +23,8 @@ import (
 	"elgo/crypto"
 	"elgo/engine"
 	"elgo/genesis"
+	"elgo/state"
+	"elgo/trie"
 )
 
 type testCase struct {
@@ -39,8 +42,11 @@ type testCase struct {
 	} `json:"engineNewPayloads"`
 }
 
+var persistent = flag.Bool("persistent", false, "garder l'état dans des tries")
+
 func main() {
-	if len(os.Args) != 2 {
+	flag.Parse()
+	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage : enginetest <dossier>")
 		os.Exit(2)
 	}
@@ -48,7 +54,7 @@ func main() {
 
 	passed, failed := 0, 0
 	reasons := map[string]int{}
-	err := filepath.WalkDir(os.Args[1], func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(flag.Arg(0), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".json") {
 			return err
 		}
@@ -123,7 +129,13 @@ func run(tc testCase) (err error) {
 	if !ok {
 		return errors.New("chainid")
 	}
-	c, err := chain.New(id, header, s)
+	var backend state.Backend = s
+	if *persistent {
+		if backend, err = state.Import(trie.MemDB{}, s); err != nil {
+			return err
+		}
+	}
+	c, err := chain.New(id, header, backend)
 	if err != nil {
 		return err
 	}

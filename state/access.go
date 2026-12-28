@@ -12,7 +12,7 @@ func (db *DB) AccessAddress(addr Address) (cold bool) {
 
 // Code renvoie le code d'un compte (vide s'il n'existe pas).
 func (db *DB) Code(addr Address) []byte {
-	if a := db.Accounts[addr]; a != nil {
+	if a := db.Accounts.Account(addr); a != nil {
 		return a.Code
 	}
 	return nil

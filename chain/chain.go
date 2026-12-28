@@ -17,7 +17,7 @@ var ErrUnknownParent = errors.New("chain: parent inconnu")
 
 type node struct {
 	header *block.Header
-	state  state.State
+	state  state.Backend
 	block  *block.Block // nil pour le bloc 0
 }
 
@@ -30,7 +30,7 @@ type Chain struct {
 }
 
 // New démarre une chaîne à partir de son bloc 0.
-func New(id *big.Int, genesis *block.Header, s state.State) (*Chain, error) {
+func New(id *big.Int, genesis *block.Header, s state.Backend) (*Chain, error) {
 	if s.Root() != genesis.StateRoot {
 		return nil, errors.New("chain: racine d'état du genesis incorrecte")
 	}
@@ -45,7 +45,7 @@ func (c *Chain) Header(hash crypto.Hash) *block.Header { return c.nodes[hash].he
 func (c *Chain) Block(hash crypto.Hash) *block.Block { return c.nodes[hash].block }
 
 // State renvoie l'état après un bloc connu. Ne pas le modifier.
-func (c *Chain) State(hash crypto.Hash) state.State { return c.nodes[hash].state }
+func (c *Chain) State(hash crypto.Hash) state.Backend { return c.nodes[hash].state }
 
 // Insert valide un bloc et l'ajoute. La tête ne change pas.
 func (c *Chain) Insert(b *block.Block, size int) error {
@@ -57,8 +57,14 @@ func (c *Chain) Insert(b *block.Block, size int) error {
 	if !ok {
 		return ErrUnknownParent
 	}
-	s := parent.state.Copy()
+	s, err := parent.state.Child()
+	if err != nil {
+		return fmt.Errorf("%w : %v", ErrStorage, err)
+	}
 	if err := core.Process(s, b, parent.header, size, c.env(parent.header)); err != nil {
+		if serr := s.Err(); serr != nil {
+			return fmt.Errorf("%w : %v", ErrStorage, serr)
+		}
 		return err
 	}
 	// Sur disque d'abord : on n'annonce "valide" que ce qui est enregistré.

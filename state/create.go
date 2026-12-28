@@ -2,18 +2,18 @@ package state
 
 // ensure renvoie le compte, en le créant (de façon annulable) s'il n'existe pas.
 func (db *DB) ensure(addr Address) *Account {
-	a := db.Accounts[addr]
+	a := db.Accounts.Account(addr)
 	if a == nil {
 		a = &Account{}
-		db.Accounts[addr] = a
-		db.journal = append(db.journal, func() { delete(db.Accounts, addr) })
+		db.Accounts.set(addr, a)
+		db.journal = append(db.journal, func() { db.Accounts.remove(addr) })
 	}
 	return a
 }
 
 // Nonce renvoie le nonce d'un compte.
 func (db *DB) Nonce(addr Address) uint64 {
-	if a := db.Accounts[addr]; a != nil {
+	if a := db.Accounts.Account(addr); a != nil {
 		return a.Nonce
 	}
 	return 0
@@ -35,7 +35,7 @@ func (db *DB) SetCode(addr Address, code []byte) {
 
 // Occupied dit si une adresse est déjà prise : on ne peut pas y déployer.
 func (db *DB) Occupied(addr Address) bool {
-	a := db.Accounts[addr]
+	a := db.Accounts.Account(addr)
 	if a == nil {
 		return false
 	}
@@ -43,6 +43,9 @@ func (db *DB) Occupied(addr Address) bool {
 		if v != ([32]byte{}) {
 			return true
 		}
+	}
+	if a.storage != nil && a.storage.Hash() != emptyRoot {
+		return true
 	}
 	return a.Nonce != 0 || len(a.Code) != 0
 }

@@ -9,7 +9,7 @@ func (a *Account) Empty() bool {
 
 // Balance renvoie une copie du solde d'une adresse.
 func (db *DB) Balance(addr Address) *big.Int {
-	if a := db.Accounts[addr]; a != nil && a.Balance != nil {
+	if a := db.Accounts.Account(addr); a != nil && a.Balance != nil {
 		return new(big.Int).Set(a.Balance)
 	}
 	return new(big.Int)
@@ -20,11 +20,11 @@ func (db *DB) AddBalance(addr Address, amount *big.Int) {
 	if amount.Sign() == 0 {
 		return // ne pas créer de compte pour rien
 	}
-	a := db.Accounts[addr]
+	a := db.Accounts.Account(addr)
 	if a == nil {
 		a = &Account{}
-		db.Accounts[addr] = a
-		db.journal = append(db.journal, func() { delete(db.Accounts, addr) })
+		db.Accounts.set(addr, a)
+		db.journal = append(db.journal, func() { db.Accounts.remove(addr) })
 	}
 	old := a.Balance
 	a.Balance = new(big.Int).Add(db.Balance(addr), amount)
@@ -33,7 +33,7 @@ func (db *DB) AddBalance(addr Address, amount *big.Int) {
 
 // DeleteIfEmpty supprime un compte vide touché par une transaction (EIP-161).
 func (db *DB) DeleteIfEmpty(addr Address) {
-	if a := db.Accounts[addr]; a != nil && a.Empty() {
-		delete(db.Accounts, addr)
+	if a := db.Accounts.Account(addr); a != nil && a.Empty() {
+		db.Accounts.remove(addr)
 	}
 }

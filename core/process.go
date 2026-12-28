@@ -27,7 +27,7 @@ type execution struct {
 
 // execute sert à vérifier un bloc ET à en construire un.
 // Avec skipInvalid, une transaction invalide est écartée au lieu de tout refuser.
-func execute(s state.State, env Env, parentHash, beaconRoot crypto.Hash,
+func execute(s state.Backend, env Env, parentHash, beaconRoot crypto.Hash,
 	txs [][]byte, withdrawals []block.Withdrawal, skipInvalid bool) (*execution, error) {
 	// 1. Contrats système d'avant les transactions.
 	if _, err := systemCall(s, beaconRoots, beaconRoot[:], env); err != nil {
@@ -109,13 +109,17 @@ func envFor(h *block.Header, chain Chain) Env {
 
 // Process exécute un bloc sur s et vérifie tous les engagements de l'en-tête.
 // En cas d'erreur, s est inutilisable : passer une copie.
-func Process(s state.State, b *block.Block, parent *block.Header, size int, chain Chain) error {
+func Process(s state.Backend, b *block.Block, parent *block.Header, size int, chain Chain) error {
 	if err := checkHeader(b, parent, size); err != nil {
 		return err
 	}
 	h := b.Header
 	x, err := execute(s, envFor(h, chain), h.ParentHash, h.ParentBeaconRoot,
 		b.Transactions, b.Withdrawals, false)
+	// Une panne de lecture n'est pas un bloc invalide : la signaler d'abord.
+	if serr := s.Err(); serr != nil {
+		return serr
+	}
 	if err != nil {
 		return err
 	}
@@ -133,5 +137,5 @@ func Process(s state.State, b *block.Block, parent *block.Header, size int, chai
 	case s.Root() != h.StateRoot:
 		return badBlock("racine d'état")
 	}
-	return nil
+	return s.Err()
 }

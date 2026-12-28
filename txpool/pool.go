@@ -24,7 +24,7 @@ type entry struct {
 type Pool struct{ entries []entry }
 
 // Add fait les vérifications peu coûteuses avant d'accepter une transaction.
-func (p *Pool) Add(raw []byte, s state.State, chainID *big.Int) (crypto.Hash, error) {
+func (p *Pool) Add(raw []byte, s state.Backend, chainID *big.Int) (crypto.Hash, error) {
 	if len(raw) > maxTxSize || len(p.entries) >= maxPending {
 		return crypto.Hash{}, errors.New("txpool: transaction trop grosse ou file pleine")
 	}
@@ -98,7 +98,7 @@ func (p *Pool) Pending() [][]byte {
 }
 
 // Prune retire les transactions dont le nonce est dépassé.
-func (p *Pool) Prune(s state.State) {
+func (p *Pool) Prune(s state.Backend) {
 	kept := p.entries[:0]
 	for _, e := range p.entries {
 		t, err := tx.Decode(e.raw)

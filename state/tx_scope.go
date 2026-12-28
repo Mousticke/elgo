@@ -37,6 +37,6 @@ func (db *DB) Destroy(addr Address) {
 // Finalize applique les suppressions prévues.
 func (db *DB) Finalize() {
 	for addr := range db.destroyed {
-		delete(db.Accounts, addr)
+		db.Accounts.remove(addr)
 	}
 }
