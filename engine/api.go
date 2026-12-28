@@ -102,6 +102,8 @@ func (a *API) newPayload(params []json.RawMessage) (any, *Error) {
 	err = a.chain.Insert(b, size)
 	parent := b.Header.ParentHash
 	switch {
+	case errors.Is(err, chain.ErrStorage):
+		return nil, &Error{-32603, err.Error()}
 	case errors.Is(err, chain.ErrUnknownParent):
 		return status{Status: "SYNCING"}, nil
 	case err != nil:
@@ -136,7 +138,9 @@ func (a *API) forkchoice(params []json.RawMessage) (any, *Error) {
 			return nil, &Error{-38002, "état de forkchoice invalide"}
 		}
 	}
-	a.chain.Head = head
+	if err := a.chain.SetHead(head); err != nil {
+		return nil, &Error{-32603, err.Error()}
+	}
 	a.pool.Prune(a.chain.State(head))
 	if len(params) > 1 && string(params[1]) != "null" {
 		id, rpcErr := a.build(head, params[1])

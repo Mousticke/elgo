@@ -18,3 +18,11 @@ Client with consensus in dev
 docker compose -f devnet/docker-compose.yml up --build
 go run ./cmd/devtx
 docker compose -f devnet/docker-compose.yml down -v
+
+Brutal stop and restart
+go test ./...
+docker compose -f devnet/docker-compose.yml down -v
+docker compose -f devnet/docker-compose.yml up --build -d
+go run ./cmd/devtx
+docker compose -f devnet/docker-compose.yml restart elgo
+docker compose -f devnet/docker-compose.yml logs elgo

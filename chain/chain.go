@@ -3,12 +3,14 @@ package chain
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 
 	"elgo/block"
 	"elgo/core"
 	"elgo/crypto"
 	"elgo/state"
+	"elgo/store"
 )
 
 var ErrUnknownParent = errors.New("chain: parent inconnu")
@@ -24,6 +26,7 @@ type Chain struct {
 	ID    *big.Int
 	Head  crypto.Hash
 	nodes map[crypto.Hash]node
+	store *store.Store // nil : tout reste en mémoire
 }
 
 // New démarre une chaîne à partir de son bloc 0.
@@ -57,6 +60,12 @@ func (c *Chain) Insert(b *block.Block, size int) error {
 	s := parent.state.Copy()
 	if err := core.Process(s, b, parent.header, size, c.env(parent.header)); err != nil {
 		return err
+	}
+	// Sur disque d'abord : on n'annonce "valide" que ce qui est enregistré.
+	if c.store != nil {
+		if err := c.store.Append(b.Encode()); err != nil {
+			return fmt.Errorf("%w : %v", ErrStorage, err)
+		}
 	}
 	c.nodes[hash] = node{b.Header, s, b}
 	return nil

@@ -19,12 +19,14 @@ import (
 	"elgo/chain"
 	"elgo/engine"
 	"elgo/genesis"
+	"elgo/store"
 )
 
 var (
 	jwtPath = flag.String("jwt", "", "fichier du secret partagé avec le client de consensus")
 	address = flag.String("authrpc", "127.0.0.1:8551", "adresse d'écoute de l'Engine API")
 	rpc     = flag.String("rpc", "127.0.0.1:8545", "adresse du JSON-RPC public")
+	datadir = flag.String("datadir", "", "dossier de données (vide : en mémoire)")
 )
 
 func main() {
@@ -82,6 +84,17 @@ func run(path string) error {
 		return err
 	}
 
+	if *datadir != "" {
+		db, err := store.Open(*datadir)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		if err := c.Restore(db); err != nil {
+			return err
+		}
+		log.Printf("chaîne reprise au bloc %d", c.Header(c.Head).Number)
+	}
 	api := engine.New(c)
 	public := &http.Server{Addr: *rpc, Handler: api.PublicHandler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { log.Fatal(public.ListenAndServe()) }()

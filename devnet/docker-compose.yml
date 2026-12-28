@@ -1,5 +1,5 @@
 # Réseau local : elgo + Prysm 7.0.0 (64 validateurs de test).
-# La chaîne est en mémoire : toujours "docker compose down -v" avant de relancer.
+# Pour repartir de zéro : "docker compose down -v" (un nouveau genesis est alors créé).
 name: elgo-devnet
 
 services:
@@ -24,9 +24,9 @@ services:
 
   elgo:
     build: ..
-    command: ["-jwt", "/shared/jwt.hex", "-authrpc", "0.0.0.0:8551", "-rpc", "0.0.0.0:8545", "/shared/el.json"]
+    command: ["-datadir", "/data", "-jwt", "/shared/jwt.hex", "-authrpc", "0.0.0.0:8551", "-rpc", "0.0.0.0:8545", "/shared/el.json"]
     ports: ["127.0.0.1:8545:8545"]
-    volumes: [shared:/shared]
+    volumes: ["shared:/shared", "chaindata:/data"]
     depends_on:
       jwt: { condition: service_completed_successfully }
       genesis: { condition: service_completed_successfully }
@@ -67,3 +67,4 @@ services:
 
 volumes:
   shared:
+  chaindata:
