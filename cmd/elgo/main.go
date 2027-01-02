@@ -16,9 +16,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"elgo/chain"
+	"elgo/discv4"
 	"elgo/diskdb"
 	"elgo/engine"
 	"elgo/eth"
@@ -30,12 +32,13 @@ import (
 )
 
 var (
-	jwtPath = flag.String("jwt", "", "fichier du secret partagé avec le client de consensus")
-	address = flag.String("authrpc", "127.0.0.1:8551", "adresse d'écoute de l'Engine API")
-	rpc     = flag.String("rpc", "127.0.0.1:8545", "adresse du JSON-RPC public")
-	datadir = flag.String("datadir", "", "dossier de données (vide : en mémoire)")
-	peer    = flag.String("peer", "", "enode à suivre, à la place d'un client de consensus")
-	listen  = flag.String("listen", "", "adresse pour accepter des pairs, ex. 127.0.0.1:30304")
+	jwtPath  = flag.String("jwt", "", "fichier du secret partagé avec le client de consensus")
+	address  = flag.String("authrpc", "127.0.0.1:8551", "adresse d'écoute de l'Engine API")
+	rpc      = flag.String("rpc", "127.0.0.1:8545", "adresse du JSON-RPC public")
+	datadir  = flag.String("datadir", "", "dossier de données (vide : en mémoire)")
+	peer     = flag.String("peer", "", "enode à suivre, à la place d'un client de consensus")
+	listen   = flag.String("listen", "", "adresse pour accepter des pairs, ex. 127.0.0.1:30304")
+	bootnode = flag.String("bootnode", "", "enode de départ pour découvrir des pairs (avec -listen)")
 )
 
 func main() {
@@ -65,7 +68,7 @@ func run(path string) error {
 	}
 	fmt.Printf("%d comptes\nracine d'état : 0x%x\n", len(s), root)
 	fmt.Printf("hash du bloc 0 : 0x%x\n", header.Hash())
-	if *jwtPath == "" && *peer == "" {
+	if *jwtPath == "" && *peer == "" && *bootnode == "" {
 		return nil
 	}
 
@@ -82,13 +85,13 @@ func run(path string) error {
 	}
 	var secret []byte
 	var text []byte
-	if *peer == "" {
+	if *peer == "" && *bootnode == "" {
 		text, err = os.ReadFile(*jwtPath)
 	}
 	if err != nil {
 		return err
 	}
-	if *peer == "" {
+	if *peer == "" && *bootnode == "" {
 		secret, err = hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(string(text)), "0x"))
 		if err != nil || len(secret) != 32 {
 			return errors.New("le secret doit faire 32 octets en hexadécimal")
@@ -129,10 +132,18 @@ func run(path string) error {
 	public := &http.Server{Addr: *rpc, Handler: api.PublicHandler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { log.Fatal(public.ListenAndServe()) }()
 
+	var discovery *discv4.Discovery
 	if *listen != "" {
-		if err := serve(api, blocks); err != nil {
+		if discovery, err = serve(api, blocks); err != nil {
 			return err
 		}
+	}
+	if *bootnode != "" && *peer == "" {
+		if discovery == nil {
+			return errors.New("-bootnode demande aussi -listen")
+		}
+		log.Printf("JSON-RPC sur http://%s", *rpc)
+		follow(api, discovery)
 	}
 	if *peer != "" {
 		// Pas d'Engine API : la chaîne vient du pair.
@@ -151,18 +162,58 @@ func run(path string) error {
 }
 
 // serve accepte des pairs en arrière-plan et affiche notre adresse.
-func serve(api *engine.API, datadir *store.Store) error {
+func serve(api *engine.API, datadir *store.Store) (*discv4.Discovery, error) {
 	key, err := nodeKey(datadir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	listener, err := net.Listen("tcp", *listen)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	log.Printf("enode://%x@%s", key.PubKey().SerializeUncompressed()[1:], listener.Addr())
 	go func() { log.Print(eth.Serve(listener, key, api)) }()
-	return nil
+
+	var boot []discv4.Node
+	if *bootnode != "" {
+		n, err := discv4.ParseNode(*bootnode)
+		if err != nil {
+			return nil, err
+		}
+		boot = append(boot, n)
+	}
+	// La découverte utilise le même numéro de port, en UDP.
+	return discv4.Listen(listener.Addr().String(), key, boot)
+}
+
+// follow suit plusieurs pairs à la fois : un pair en retard ou muet ne
+// bloque pas les autres. Il ne rend jamais la main.
+func follow(api *engine.API, discovery *discv4.Discovery) {
+	const maxFollowed = 8
+	var mu sync.Mutex
+	followed := map[discv4.ID]bool{}
+	for {
+		for _, n := range discovery.Nodes() {
+			mu.Lock()
+			start := !followed[n.ID] && len(followed) < maxFollowed
+			if start {
+				followed[n.ID] = true
+			}
+			mu.Unlock()
+			if !start {
+				continue
+			}
+			go func() {
+				log.Printf("essai du pair %s:%d", n.IP, n.TCP)
+				log.Printf("pair %s:%d abandonné : %v", n.IP, n.TCP, api.Sync(n.String()))
+				time.Sleep(10 * time.Second)
+				mu.Lock()
+				delete(followed, n.ID) // on pourra réessayer
+				mu.Unlock()
+			}()
+		}
+		time.Sleep(2 * time.Second)
+	}
 }
 
 // nodeKey est l'identité réseau du nœud, conservée d'un démarrage à l'autre.

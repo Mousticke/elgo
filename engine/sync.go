@@ -70,6 +70,10 @@ func (a *API) importBlock(raw []byte) error {
 	if err := a.chain.Insert(b, len(raw)); err != nil {
 		return err
 	}
+	// Avec plusieurs pairs, un retardataire ne doit pas faire reculer la tête.
+	if b.Header.Number <= a.chain.Header(a.chain.Head).Number {
+		return nil
+	}
 	if err := a.chain.SetHead(b.Header.Hash()); err != nil {
 		return err
 	}
