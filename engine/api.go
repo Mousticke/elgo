@@ -143,10 +143,9 @@ func (a *API) forkchoice(params []json.RawMessage) (any, *Error) {
 			return nil, &Error{Code: -38002, Message: "état de forkchoice invalide"}
 		}
 	}
-	if err := a.chain.SetHead(head); err != nil {
+	if err := a.setHead(head); err != nil {
 		return nil, &Error{Code: -32603, Message: err.Error()}
 	}
-	a.pool.Prune(a.chain.State(head))
 	if len(params) > 1 && string(params[1]) != "null" {
 		id, rpcErr := a.build(head, params[1])
 		if rpcErr != nil {
